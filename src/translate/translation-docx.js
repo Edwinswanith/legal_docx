@@ -4,6 +4,7 @@
 const fs = require('fs');
 const { Document, Packer, Paragraph, TextRun, HeadingLevel } = require('docx');
 const { DIRECTIONS } = require('./translate');
+const { maskAadhaarInText } = require('../privacy/aadhaar');
 
 // Word picks the complex-script font for Tamil runs; Nirmala UI ships with
 // Windows and Latha with older Office, so one of them is nearly always there.
@@ -12,7 +13,7 @@ const FONT = { ascii: 'Calibri', hAnsi: 'Calibri', cs: 'Nirmala UI' };
 const run = (text, extra = {}) => new TextRun({ text, font: FONT, ...extra });
 
 function pageParagraphs({ page, text }) {
-  const lines = String(text).split(/\r?\n/);
+  const lines = maskAadhaarInText(text).split(/\r?\n/);
   return [
     new Paragraph({ heading: HeadingLevel.HEADING_2, children: [run(`Page ${page}`)], pageBreakBefore: page > 1 }),
     ...lines.map((line) => new Paragraph({ children: [run(line)], spacing: { after: 80 } })),

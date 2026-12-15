@@ -6,6 +6,7 @@
 // this is a legal deliverable, so the system states facts and flags gaps;
 // it never asserts the opinion itself. Every section says so.
 
+const { maskAadhaar } = require('../privacy/aadhaar');
 const DRAFT_NOTE =
   'SYSTEM-GENERATED DRAFT — assembled from the uploaded documents\' extracted data. An advocate must verify every figure against the original documents before this is issued.';
 
@@ -100,7 +101,7 @@ function section3(matter) {
   const lines = matter.identities.clusters.map((c) => {
     const roles = [...new Set(c.mentions.map((m) => m.role))].join(', ');
     const conflict = c.panConflict ? `  ⚠ PAN CONFLICT across mentions: ${c.panConflict.join(', ')}` : '';
-    return `• ${c.canonicalName} — role(s): ${roles}; PAN: ${c.pan || '[not extracted]'}; Aadhaar: ${c.aadhaar || '[not extracted]'}.${conflict}`;
+    return `• ${c.canonicalName} — role(s): ${roles}; PAN: ${c.pan || '[not extracted]'}; Aadhaar: ${maskAadhaar(c.aadhaar) || '[not extracted]'}.${conflict}`;
   });
   const dupNote = matter.identities.possibleDuplicates.length
     ? `\n\n${matter.identities.possibleDuplicates.length} pair(s) of party records share a name fragment but were not auto-merged (no shared PAN/Aadhaar/exact name) — advocate to confirm whether any are the same person.`
@@ -201,4 +202,5 @@ function buildReportData(matter) {
   };
 }
 
-module.exports = { buildReportData, DRAFT_NOTE };
+// section3 (parties) is exported so tests can check Aadhaar masking directly.
+module.exports = { buildReportData, DRAFT_NOTE, partiesSection: section3 };

@@ -66,3 +66,18 @@ test('the page escapes extracted text and links cited pages to the scan panel', 
   assert.ok(html.includes('+ 2 more'), 'long name lists collapse');
   assert.ok(html.includes('--accent:'), 'shared styles are inlined');
 });
+
+test('the review page and report data never show a full Aadhaar number', () => {
+  const { partiesSection } = require('../src/pipeline/report-data');
+  const full = '234123412346';
+  const m = matter();
+  m.documents[0].parties[0].aadhaarNumber = full;
+  m.identities.clusters[0].aadhaar = full;
+  m.identities.possibleDuplicates = [];
+  const html = generateReviewHtml({ matters: [m], unclassified: [] });
+  assert.ok(!html.includes(full));
+  assert.ok(html.includes('XXXX XXXX 2346'));
+  const report = JSON.stringify(partiesSection(m));
+  assert.ok(!report.includes(full));
+  assert.ok(report.includes('XXXX XXXX 2346'));
+});

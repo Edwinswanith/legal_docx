@@ -25,6 +25,13 @@ services:
       # accounts the admin creates are lost whenever the free instance restarts.
       - key: DATABASE_URL
         sync: false
+      # Rupees per US dollar used for the cost shown after each run — set it
+      # to the rate your card or bank actually bills Google at.
+      - key: USD_INR_RATE
+        sync: false
+      # Optional: stop a run once its Gemini cost passes this many rupees.
+      - key: MAX_RUN_INR
+        sync: false
     # Free-tier disk is ephemeral (wiped on every restart/redeploy) — that's
     # deliberate here: output/current/ is meant to hold only the most recent
     # upload and its generated report, never a history. No persistent disk

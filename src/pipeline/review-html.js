@@ -11,6 +11,7 @@
 // Styles and scripts come from public/assets and are inlined, so the file
 // also works when opened straight from disk after a CLI run.
 
+const { maskAadhaar } = require('../privacy/aadhaar');
 const fs = require('fs');
 const path = require('path');
 
@@ -182,7 +183,7 @@ function documentCard(doc, matterIdx, docIdx) {
         <div>
           <h4>Parties</h4>
           <ul class="kv">
-            ${doc.parties.map((p) => `<li><span class="role">${esc(sentenceCase(p.role))}</span>${esc(p.fullName)}${p.panNumber ? ` · PAN ${esc(p.panNumber)}` : ''}${p.aadhaarNumber ? ` · Aadhaar ${esc(p.aadhaarNumber)}` : ''}</li>`).join('') || '<li class="muted">None found</li>'}
+            ${doc.parties.map((p) => `<li><span class="role">${esc(sentenceCase(p.role))}</span>${esc(p.fullName)}${p.panNumber ? ` · PAN ${esc(p.panNumber)}` : ''}${p.aadhaarNumber ? ` · Aadhaar ${esc(maskAadhaar(p.aadhaarNumber))}` : ''}</li>`).join('') || '<li class="muted">None found</li>'}
           </ul>
         </div>
         <div>
@@ -222,7 +223,7 @@ function identityRow(c) {
     <td>${esc(c.canonicalName)}</td>
     <td>${[...new Set(c.mentions.map((m) => sentenceCase(m.role)))].map(esc).join(', ')}</td>
     <td class="nowrap">${esc(c.pan || '—')}${c.panConflict ? ` ${badge('Conflict', 'danger')}` : ''}</td>
-    <td class="nowrap">${esc(c.aadhaar || '—')}${c.aadhaarConflict ? ` ${badge('Conflict', 'danger')}` : ''}</td>
+    <td class="nowrap">${esc(maskAadhaar(c.aadhaar) || '—')}${c.aadhaarConflict ? ` ${badge('Conflict', 'danger')}` : ''}</td>
     <td class="num">${c.mentions.length}</td>
   </tr>`;
 }
