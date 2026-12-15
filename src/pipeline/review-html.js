@@ -370,7 +370,7 @@ ${asset('review.css')}
     <a href="/">New review</a>
     <a href="/history">History</a>
     <a href="/admin" class="hidden" data-admin-only>Users</a>
-    <a href="/profile" class="hidden" data-admin-only>Profile</a>
+    <a href="/settings" class="hidden" data-admin-only>Settings</a>
   </nav>
   <div class="topbar-end">
     <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false">

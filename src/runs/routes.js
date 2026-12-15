@@ -19,6 +19,7 @@ const { createReviewRoutes } = require('../review/routes');
 const { createReportTranslationRoutes } = require('../translate/report-routes');
 const { createReportRoutes } = require('../report/routes');
 const { runLimit, translationLimit } = require('../auth/user-limit');
+const { requireGeminiKey } = require('../gemini/key-routes');
 
 const RUN_ID_RE = /^[a-f0-9-]{36}$/;
 const MAX_LIST = 200;
@@ -39,9 +40,9 @@ function spendByMonth(summaries) {
 
 /**
  * @param {{ manager: object, auth: object, upload: object, safeUploadNames: Function, budgetStopFor: Function,
- *           glossary: () => string[][], branding: object, logger?: Console, translate?: Function, prepareFile?: Function }} deps
+ *           glossary: () => string[][], branding: object, keyStore: object, logger?: Console, translate?: Function, prepareFile?: Function }} deps
  */
-function createRunRoutes({ manager, auth, upload, safeUploadNames, budgetStopFor, glossary, branding, logger = console, translate, prepareFile, translateReport }) {
+function createRunRoutes({ manager, auth, upload, safeUploadNames, budgetStopFor, glossary, branding, keyStore, logger = console, translate, prepareFile, translateReport }) {
   const router = express.Router();
   const { requireUser, requireAdmin } = auth;
 
@@ -63,10 +64,11 @@ function createRunRoutes({ manager, auth, upload, safeUploadNames, budgetStopFor
     }
   }
   const uploadsPerUser = runLimit();
-  router.post('/api/runs', requireUser, uploadsPerUser, upload.array('files', 20), startRun);
-  router.post('/api/run', requireUser, uploadsPerUser, upload.array('files', 20), startRun);
+  const needsKey = requireGeminiKey(keyStore);
+  router.post('/api/runs', requireUser, needsKey, uploadsPerUser, upload.array('files', 20), startRun);
+  router.post('/api/run', requireUser, needsKey, uploadsPerUser, upload.array('files', 20), startRun);
   // Gemini-spending translation endpoints share one per-user budget.
-  router.post(['/api/runs/:id/translate', '/api/runs/:id/reports/:matterId/tamil'], requireUser, translationLimit());
+  router.post(['/api/runs/:id/translate', '/api/runs/:id/reports/:matterId/tamil'], requireUser, needsKey, translationLimit());
 
   router.get('/api/runs', requireUser, async (req, res, next) => {
     try {

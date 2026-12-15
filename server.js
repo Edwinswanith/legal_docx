@@ -28,6 +28,9 @@ const { CONSENSUS_RUNS, CONSENSUS_MODE } = require('./src/pipeline/ingest');
 const { createGlossaryStore, parseGlossaryText } = require('./src/translate/glossary');
 const { createBrandingStore, createMemoryBrandingStore } = require('./src/branding/store');
 const { createBrandingRoutes } = require('./src/branding/routes');
+const { createKeyStore, createMemoryKeyStore } = require('./src/gemini/key-store');
+const { createKeyRoutes } = require('./src/gemini/key-routes');
+const { setApiKeyProvider, checkGeminiKey } = require('./src/gemini/client');
 const { FileRunStore, createRunStore } = require('./src/runs/run-store');
 const { createRunManager } = require('./src/runs/manager');
 const { createRunRoutes } = require('./src/runs/routes');
@@ -100,7 +103,7 @@ function safeUploadNames(files) {
 
 // Builds the app around an already-initialised user store, so tests can pass
 // their own store and secret without touching the environment.
-function createApp({ store, secret, secure = false, logger = console, manager = null, translate, prepareFile, translateReport, branding = createMemoryBrandingStore() }) {
+function createApp({ store, secret, secure = false, logger = console, manager = null, translate, prepareFile, translateReport, branding = createMemoryBrandingStore(), keyStore = createMemoryKeyStore({ envKey: () => 'test-key-from-environment' }) }) {
   // Tests that only exercise logins get a throwaway run folder.
   const runs = manager || buildManager(new FileRunStore(fs.mkdtempSync(path.join(os.tmpdir(), 'runs-'))).initSync(), {
     rootDir: fs.mkdtempSync(path.join(os.tmpdir(), 'run-files-')),
@@ -159,6 +162,7 @@ function createApp({ store, secret, secure = false, logger = console, manager = 
     budgetStopFor: (entry) => runs.budgetStop(entry),
     glossary: () => glossaryStore.list(),
     branding,
+    keyStore,
     logger,
     translate,
     prepareFile,
@@ -175,6 +179,7 @@ function createApp({ store, secret, secure = false, logger = console, manager = 
   });
   app.get('/history', auth.requireUser, (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'history.html')));
   app.use(createBrandingRoutes({ branding, auth, logger }));
+  app.use(createKeyRoutes({ keyStore, auth, logger }));
 
   // The legal-term glossary every translation uses: "English = Tamil" lines.
   app.get('/api/admin/glossary', auth.requireAdmin, (_req, res) => {
@@ -234,7 +239,18 @@ async function start() {
   setInterval(sweep, 6 * 3600 * 1000).unref();
   // The firm profile shares the run store's Postgres pool when there is one.
   const branding = await createBrandingStore({ pool: runStore.pool || null, filePath: path.join(DATA_DIR, 'branding.json') });
-  const app = createApp({ store, secret: sessionSecret(), secure: isDeployed(), manager, branding });
+  const secret = sessionSecret();
+  // The firm's Gemini key from Settings; GEMINI_API_KEY in the environment is only a fallback.
+  const keyStore = await createKeyStore({
+    pool: runStore.pool || null,
+    filePath: path.join(DATA_DIR, 'gemini-key.json'),
+    secret: process.env.SETTINGS_SECRET || secret,
+    verify: checkGeminiKey,
+  });
+  setApiKeyProvider(() => keyStore.current());
+  const status = keyStore.status();
+  console.log(`[gemini-key] using ${status.source === 'settings' ? 'the key saved in Settings' : status.source === 'environment' ? 'GEMINI_API_KEY from the environment' : 'no key — add one in Settings'}`);
+  const app = createApp({ store, secret, secure: isDeployed(), manager, branding, keyStore });
   app.listen(PORT, () => {
     console.log(`Upload UI running at http://localhost:${PORT}`);
   });

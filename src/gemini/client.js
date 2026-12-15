@@ -1,5 +1,6 @@
 const path = require('path');
 const { logEvent, errorCode } = require('../obs/log');
+const { noKeyError } = require('./key-problems');
 const { GoogleGenAI, createUserContent, createPartFromUri } = require('@google/genai');
 const { getClassificationSchema, getExtractionSchema, registryCatalogForPrompt } = require('../registry/build-schema');
 const { usageEntry } = require('../usage/meter');
@@ -20,7 +21,21 @@ const httpOptions = { timeout: REQUEST_TIMEOUT_MS };
 const EXTRACT_TIMEOUT_MS = Number(process.env.GEMINI_EXTRACT_TIMEOUT_MS) || 240000;
 const extractHttpOptions = { timeout: EXTRACT_TIMEOUT_MS };
 
+// Which Gemini API key to use, asked afresh for every client so a key changed
+// in Settings applies to the next call. The server registers the firm's key
+// store (key-store.js); the command-line scripts use the environment.
+let keyProvider = null;
+/** @param {(() => string|null) | null} provider */
+function setApiKeyProvider(provider) {
+  keyProvider = provider;
+}
+
 function createClient() {
+  if (keyProvider) {
+    const apiKey = keyProvider();
+    if (!apiKey) throw noKeyError();
+    return new GoogleGenAI({ apiKey });
+  }
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!apiKey) {
     throw new Error(
@@ -28,6 +43,27 @@ function createClient() {
     );
   }
   return new GoogleGenAI({ apiKey });
+}
+
+const KEY_CHECK_TIMEOUT_MS = 20000;
+
+/**
+ * Asks Google whether this key works and can use the deed-reading model
+ * (a free metadata call — no tokens are billed).
+ * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+ */
+async function checkGeminiKey(apiKey) {
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    await withTimeout(ai.models.get({ model: EXTRACT_MODEL, config: { httpOptions: { timeout: KEY_CHECK_TIMEOUT_MS } } }), KEY_CHECK_TIMEOUT_MS + 2000, 'key check');
+    return { ok: true };
+  } catch (err) {
+    if (Number(err.status) === 400 || Number(err.status) === 401) return { ok: false, error: 'Google rejected this key. Copy it again from Google AI Studio (aistudio.google.com/apikey).' };
+    if (Number(err.status) === 403) return { ok: false, error: 'This key is not allowed to use the Gemini API. Check that its Google project has the Gemini API enabled.' };
+    if (Number(err.status) === 404) return { ok: false, error: `This key cannot use ${EXTRACT_MODEL}, the model that reads the deeds. Check the key's project and region in Google AI Studio.` };
+    if (Number(err.status) === 429) return { ok: false, error: 'This key has no quota left right now. Check its limits and billing in Google AI Studio, then try again.' };
+    return { ok: false, error: 'Could not reach Google to check the key. Try again in a minute.' };
+  }
 }
 
 // Uploads via the Files API and waits for the async processing Gemini does
@@ -175,4 +211,4 @@ async function extractFields(ai, file, typeId, { model = EXTRACT_MODEL, onUsage 
   return JSON.parse(response.text);
 }
 
-module.exports = { createClient, uploadDocument, classifyDocument, extractFields, withRetry, reportUsage };
+module.exports = { createClient, setApiKeyProvider, checkGeminiKey, uploadDocument, classifyDocument, extractFields, withRetry, reportUsage };

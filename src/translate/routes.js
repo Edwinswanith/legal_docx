@@ -6,6 +6,7 @@
 //   GET  /runs/:id/translations/:key.docx
 
 const crypto = require('crypto');
+const { keyProblem } = require('../gemini/key-problems');
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
@@ -51,7 +52,7 @@ function createTranslationRoutes({ resolveRun, requireUser, logger = console, tr
       jobs.finish(id, { fileName, missingPages: result.missingPages });
     } catch (err) {
       logger.error('[translate]', err);
-      jobs.fail(id, 'The translation could not be completed. Please try again.');
+      jobs.fail(id, keyProblem(err) || 'The translation could not be completed. Please try again.');
     }
     onChange();
   }

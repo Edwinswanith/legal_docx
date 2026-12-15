@@ -15,7 +15,7 @@
     <a href="/" aria-current="page">New review</a>
     <a href="/history">History</a>
     <a href="/admin" class="hidden" data-admin-only>Users</a>
-    <a href="/profile" class="hidden" data-admin-only>Profile</a>
+    <a href="/settings" class="hidden" data-admin-only>Settings</a>
   </nav>
   <div class="topbar-end">
     <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false">
@@ -32,6 +32,8 @@
     <h1>New title review</h1>
     <p class="lede">Upload every document for one property — sale, gift and settlement deeds, powers of attorney, mortgages, agreements to sell, in Tamil or English. You’ll get a review of the title chain and a draft Legal Scrutiny Report.</p>
   </div>
+
+  <div class="alert alert-warn hidden" id="keyBanner" role="status"></div>
 
   <section class="panel" aria-labelledby="uploadTitle">
     <h2 class="panel-title" id="uploadTitle">Documents</h2>
@@ -91,6 +93,7 @@
 </main>
 
 <script src="/assets/shell.js"></script>
+<script src="/assets/key-banner.js"></script>
 <script src="/assets/progress.js"></script>
 <script src="/assets/results-extras.js"></script>
 <script src="/assets/pdf-pages.js"></script>

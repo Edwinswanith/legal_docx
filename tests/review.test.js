@@ -278,7 +278,7 @@ test('the firm profile is admin-only and becomes the letterhead of every downloa
     // Everyone sees the profile; only admins change it.
     assert.strictEqual((await call('GET', '/api/branding', null, user)).body.companyName, 'Bizzzup');
     assert.strictEqual((await call('PUT', '/api/admin/branding', { companyName: 'Hacked' }, user)).status, 403);
-    assert.strictEqual((await fetch(`${base}/profile`, { headers: { cookie: user }, redirect: 'manual' })).status, 403);
+    assert.strictEqual((await fetch(`${base}/settings`, { headers: { cookie: user }, redirect: 'manual' })).status, 403);
     assert.strictEqual((await call('PUT', '/api/admin/branding', { companyName: 'Lex', logo: 'data:image/png;base64,PHN2Zz4=' })).status, 400);
 
     const logo = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'brand', 'bizzzup-logo.png'));

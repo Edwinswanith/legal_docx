@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { keyProblem } = require('../gemini/key-problems');
 const path = require('path');
 const { createClient, uploadDocument, classifyDocument, extractFields } = require('../gemini/client');
 const { countPdfPages } = require('./timings');
@@ -183,8 +184,9 @@ async function runOnFiles(entries, { outputDir = OUTPUT_DIR, onProgress, onUsage
       printSummary(record);
     } catch (err) {
       console.error(`  ✗ failed: ${err.message}`);
-      if (onProgress) onProgress(label || filePath, 'error', { message: err.message });
-      results.push({ sourceFile: filePath, label, error: err.message });
+      const message = keyProblem(err) || err.message;
+      if (onProgress) onProgress(label || filePath, 'error', { message });
+      results.push({ sourceFile: filePath, label, error: message });
     }
   }
   return results;

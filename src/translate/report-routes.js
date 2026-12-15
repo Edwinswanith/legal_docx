@@ -9,6 +9,7 @@
 // run at a time.
 
 const fs = require('fs');
+const { keyProblem } = require('../gemini/key-problems');
 const path = require('path');
 const express = require('express');
 const { createClient } = require('../gemini/client');
@@ -63,7 +64,7 @@ function createReportTranslationRoutes({ manager, requireUser, visibleRun, budge
       return res.json({ ok: true, url: urlOf(entry, matterId) });
     } catch (err) {
       logger.error('[report-translate]', err);
-      return res.status(502).json({ error: 'The Tamil report could not be prepared. Please try again.' });
+      return res.status(502).json({ error: keyProblem(err) || 'The Tamil report could not be prepared. Please try again.' });
     }
   });
 

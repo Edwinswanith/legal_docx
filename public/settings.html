@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Firm profile — Title Scrutiny</title>
+<title>Settings — Title Scrutiny</title>
 <script>try{if(localStorage.getItem('ts-theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="/assets/app.css">
@@ -15,7 +15,7 @@
     <a href="/">New review</a>
     <a href="/history">History</a>
     <a href="/admin" class="hidden" data-admin-only>Users</a>
-    <a href="/profile" aria-current="page">Profile</a>
+    <a href="/settings" aria-current="page">Settings</a>
   </nav>
   <div class="topbar-end">
     <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Dark mode" aria-pressed="false">
@@ -29,9 +29,30 @@
 
 <main class="page" style="max-width:960px;">
   <div class="page-head">
-    <h1>Firm profile</h1>
-    <p class="lede">Your company name and logo appear at the top of every Legal Scrutiny Report — on screen, in the Word file and in the PDF, in English and Tamil. Changes apply to every report downloaded from now on, including earlier runs.</p>
+    <h1>Settings</h1>
+    <p class="lede">Your firm's Gemini API key, which every document reading and translation uses, and the company name and logo printed on every report.</p>
   </div>
+
+  <section class="panel" aria-labelledby="keyTitle" id="gemini">
+    <h2 class="panel-title" id="keyTitle">Gemini API key</h2>
+    <p class="panel-sub">Documents are read and translated by Google's Gemini models using this key, so the usage is billed to your Google account. Create a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> in a project with billing turned on — on the free tier Google may use what you send to improve its products.</p>
+    <div class="alert hidden" id="keyNotice" role="status"></div>
+    <div class="gk-status" id="keyStatus" aria-live="polite"></div>
+    <form id="keyForm" class="gk-form" novalidate autocomplete="off">
+      <div class="field">
+        <label for="apiKey" id="apiKeyLabel">Paste the key</label>
+        <div class="input-row">
+          <input type="password" id="apiKey" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Paste your key" required>
+          <button class="btn btn-primary" type="submit" id="keySave">Check and save</button>
+        </div>
+        <p class="small muted">The key is checked with Google before it is saved, stored encrypted, and never shown again — only its last four characters.</p>
+      </div>
+    </form>
+    <div class="btn-row"><button class="btn btn-danger hidden" type="button" id="keyRemove">Remove saved key</button></div>
+  </section>
+
+  <h2 class="pf-section-title">Firm profile</h2>
+  <p class="lede">Your company name and logo appear at the top of every Legal Scrutiny Report — on screen, in the Word file and in the PDF, in English and Tamil. Changes apply to every report downloaded from now on, including earlier runs.</p>
 
   <div class="alert hidden" id="notice" role="status"></div>
 
@@ -78,5 +99,6 @@
 
 <script src="/assets/shell.js"></script>
 <script src="/assets/profile.js"></script>
+<script src="/assets/gemini-key.js"></script>
 </body>
 </html>

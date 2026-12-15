@@ -7,11 +7,11 @@
 const fs = require('fs');
 const path = require('path');
 const { imageInfo } = require('./image');
+const { createSettingsBackend, memoryBackend } = require('../settings/backend');
 
 const DEFAULT_LOGO_FILE = path.join(__dirname, '..', '..', 'public', 'assets', 'brand', 'bizzzup-logo.png');
 const DEFAULT_PROFILE = Object.freeze({ companyName: 'Bizzzup', logo: 'default', updatedBy: null, updatedAt: null });
 const MAX_NAME_LENGTH = 120;
-const SETTINGS_KEY = 'branding';
 
 let defaultLogo = null;
 function loadDefaultLogo() {
@@ -46,42 +46,6 @@ function resolve(stored) {
   });
 }
 
-class FileBackend {
-  constructor(filePath) { this.filePath = filePath; }
-  async load() {
-    return fs.existsSync(this.filePath) ? JSON.parse(fs.readFileSync(this.filePath, 'utf8')) : null;
-  }
-  async save(record) {
-    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-    const tmp = `${this.filePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(record));
-    fs.renameSync(tmp, this.filePath);
-  }
-}
-
-class PgBackend {
-  constructor(pool) { this.pool = pool; }
-  async init() {
-    // Checked first rather than CREATE TABLE IF NOT EXISTS alone, which the
-    // in-memory Postgres used in tests cannot repeat on an existing table.
-    const exists = (await this.pool.query("SELECT 1 FROM information_schema.tables WHERE table_name = 'app_settings'")).rows.length > 0;
-    if (!exists) {
-      await this.pool.query('CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value JSONB NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())');
-    }
-  }
-  async load() {
-    const row = (await this.pool.query('SELECT value FROM app_settings WHERE key = $1', [SETTINGS_KEY])).rows[0];
-    return row ? (typeof row.value === 'string' ? JSON.parse(row.value) : row.value) : null;
-  }
-  async save(record) {
-    await this.pool.query(
-      `INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, now())
-       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
-      [SETTINGS_KEY, JSON.stringify(record)],
-    );
-  }
-}
-
 // The store around a loaded profile; the backend only persists it.
 function makeStore(backend, loaded, now) {
   let stored = { ...DEFAULT_PROFILE, ...(loaded || {}) };
@@ -113,14 +77,13 @@ function makeStore(backend, loaded, now) {
  * @param {{ pool?: object, filePath?: string, now?: () => Date }} opts  pool: a pg Pool (Postgres); else filePath
  */
 async function createBrandingStore({ pool = null, filePath, now = () => new Date() }) {
-  const backend = pool ? new PgBackend(pool) : new FileBackend(filePath);
-  if (backend.init) await backend.init();
+  const backend = await createSettingsBackend({ pool, filePath, key: 'branding' });
   return makeStore(backend, await backend.load(), now);
 }
 
 /** Kept in memory only (tests, and apps created without a store): starts at the default profile. */
 function createMemoryBrandingStore({ now = () => new Date() } = {}) {
-  return makeStore({ save: async () => {} }, null, now);
+  return makeStore(memoryBackend(), null, now);
 }
 
 module.exports = { createBrandingStore, createMemoryBrandingStore, checkCompanyName, DEFAULT_PROFILE };

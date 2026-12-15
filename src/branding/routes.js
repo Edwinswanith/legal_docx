@@ -1,6 +1,6 @@
 // The firm profile (company name + logo for report headers).
 //
-//   GET  /profile               admin page to change it
+//   GET  /settings              admin page to change it (/profile redirects)
 //   GET  /api/branding          the current profile (any signed-in user)
 //   GET  /branding/logo         the current logo image (any signed-in user)
 //   PUT  /api/admin/branding    { companyName, logo }  admin only
@@ -32,7 +32,8 @@ function publicProfile(profile) {
 function createBrandingRoutes({ branding, auth, logger = console }) {
   const router = express.Router();
 
-  router.get('/profile', auth.requireAdmin, (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'profile.html')));
+  router.get('/settings', auth.requireAdmin, (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'settings.html')));
+  router.get('/profile', (_req, res) => res.redirect(301, '/settings'));
 
   router.get('/api/branding', auth.requireUser, (_req, res) => res.json(publicProfile(branding.get())));
 

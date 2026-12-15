@@ -4,6 +4,7 @@
 // process in parallel; the rest wait in a queue.
 
 const crypto = require('crypto');
+const { keyProblem } = require('../gemini/key-problems');
 const fs = require('fs');
 const path = require('path');
 const { createRunState } = require('../pipeline/run-state');
@@ -106,7 +107,7 @@ function createRunManager({
       onRunFinished(entry.state.get());
     } catch (err) {
       logger.error('[pipeline]', entry.id, err);
-      entry.state.fail('Something went wrong while preparing the report. Please try again.');
+      entry.state.fail(keyProblem(err) || 'Something went wrong while preparing the report. Please try again.');
     }
     await persist(entry);
   }
