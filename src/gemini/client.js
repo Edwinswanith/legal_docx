@@ -44,6 +44,7 @@ async function uploadDocument(ai, filePath) {
       file: filePath,
       config: { mimeType: 'application/pdf', displayName: path.basename(filePath) },
     }),
+    { label: 'upload' },
   );
   return waitUntilActive(ai, uploaded);
 }
@@ -94,7 +95,7 @@ async function waitUntilActive(ai, file, { pollMs = 2000, timeoutMs = 180000 } =
       throw new Error(`Timed out waiting for ${current.name} to become ACTIVE.`);
     }
     await new Promise((resolve) => setTimeout(resolve, pollMs));
-    current = await withRetry(() => ai.files.get({ name: current.name, config: { httpOptions } }));
+    current = await withRetry(() => ai.files.get({ name: current.name, config: { httpOptions } }), { label: 'file status' });
   }
   if (current.state !== 'ACTIVE') {
     throw new Error(`File ${current.name} failed to process: ${JSON.stringify(current.error || current.state)}`);
@@ -133,6 +134,7 @@ async function classifyDocument(ai, file, { onUsage } = {}) {
         httpOptions,
       },
     }),
+    { label: 'classify' },
   );
   reportUsage(onUsage, 'classify', CLASSIFY_MODEL, response);
   return JSON.parse(response.text);
