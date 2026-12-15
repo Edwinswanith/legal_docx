@@ -114,9 +114,57 @@ function groupIntoMatters(records) {
   const unclassified = records.filter((r) => !r.extraction);
 
   return {
-    matters: [...groups.values()],
+    matters: attachCertificates([...groups.values()]),
     unclassified,
   };
+}
+
+// Certificates (EC, patta, death / legal-heir certificates, building
+// approval) seldom give a village or an owner's PAN, so the rules above
+// leave them in a group of their own and the cross-checks never see the
+// deeds. A certificate-only group joins exactly one deed group that shares
+// a bare survey number or a person's name with it; failing that, the only
+// deed group of the upload. Ambiguous ones stay on their own.
+const CERTIFICATE_TYPES = new Set(['ENCUMBRANCE_CERTIFICATE', 'PATTA_CHITTA', 'DEATH_CERTIFICATE', 'LEGAL_HEIR_CERTIFICATE', 'BUILDING_APPROVAL']);
+const typeOf = (r) => r.classification?.documentType;
+const isCertificateGroup = (g) => g.every((r) => CERTIFICATE_TYPES.has(typeOf(r)));
+
+function certificateSurveyTokens(r) {
+  const e = r.extraction || {};
+  const fromEc = [...(e.surveyNumbersSearched || []), ...(e.entries || []).map((x) => x.surveyNumber)];
+  const fromPatta = (e.landRecords || []).map((l) => (l.subDivision ? `${l.surveyNumber}/${l.subDivision}` : l.surveyNumber));
+  return [...fromEc, ...fromPatta].flatMap(numberTokens);
+}
+const bareSurveyTokens = (r) => surveyKeys(r).map((k) => k.split('::').pop());
+
+function certificateNames(r) {
+  const e = r.extraction || {};
+  return [e.deceasedName, ...(e.holderNames || []), ...(e.heirs || []).map((h) => h.name)].filter(Boolean);
+}
+const partyNames = (r) => (r.extraction?.parties || []).map((p) => p.fullName).filter(Boolean);
+
+function attachCertificates(groups) {
+  const { sameName } = require('./red-flags'); // lazy: red-flags depends on matter-level modules
+  const deedGroups = groups.filter((g) => !isCertificateGroup(g));
+  const certGroups = groups.filter(isCertificateGroup);
+  if (!deedGroups.length || !certGroups.length) return groups;
+  const extra = new Map(deedGroups.map((g) => [g, []]));
+  const leftOver = [];
+
+  const uniqueMatch = (test) => {
+    const hits = deedGroups.filter(test);
+    return hits.length === 1 ? hits[0] : null;
+  };
+  certGroups.forEach((cg) => {
+    const tokens = new Set(cg.flatMap(certificateSurveyTokens));
+    const names = cg.flatMap(certificateNames);
+    const target = (tokens.size && uniqueMatch((g) => g.some((r) => bareSurveyTokens(r).some((t) => tokens.has(t)))))
+      || (names.length && uniqueMatch((g) => g.some((r) => partyNames(r).some((p) => names.some((n) => sameName(n, p))))))
+      || (deedGroups.length === 1 ? deedGroups[0] : null);
+    if (target) extra.set(target, [...extra.get(target), ...cg]);
+    else leftOver.push(cg);
+  });
+  return [...deedGroups.map((g) => [...g, ...extra.get(g)]), ...leftOver];
 }
 
 module.exports = { groupIntoMatters, normalizeUnit };

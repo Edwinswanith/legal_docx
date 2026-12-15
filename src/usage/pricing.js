@@ -43,6 +43,11 @@ const PRICE_TABLE = Object.freeze([
 
 const PER_MILLION = 1_000_000;
 
+// Input tokens served from Gemini's cache (implicit caching: the same PDF sent
+// again as the start of the prompt, e.g. each translation chunk) cost 10% of
+// the input rate on the Standard tier — $0.20 vs $2 per 1M for 3.1 Pro.
+const CACHED_INPUT_SHARE = 0.1;
+
 // Used only when USD_INR_RATE is not set. A rough mid-2026 market rate; set
 // USD_INR_RATE to the rate you are actually billed at.
 const DEFAULT_USD_INR = 95;
@@ -59,14 +64,17 @@ function periodFor(entry, isoDate) {
 
 /**
  * Price one call. Returns { usd: number|null, priced: boolean }.
- * @param {{ model: string, inputTokens: number, outputTokens: number, thinkingTokens: number, at: string }} call
+ * @param {{ model: string, inputTokens: number, cachedTokens?: number, outputTokens: number, thinkingTokens: number, at: string }} call
+ *   inputTokens includes cachedTokens, as the API reports them.
  */
-function priceCall({ model, inputTokens = 0, outputTokens = 0, thinkingTokens = 0, at }) {
+function priceCall({ model, inputTokens = 0, cachedTokens = 0, outputTokens = 0, thinkingTokens = 0, at }) {
   const entry = PRICE_TABLE.find((e) => e.model.test(model || ''));
   const period = entry && periodFor(entry, at || new Date().toISOString());
   if (!period) return { usd: null, priced: false };
   const tier = period.tiers.find((t) => inputTokens <= t.maxPromptTokens);
-  const usd = (inputTokens * tier.input + (outputTokens + thinkingTokens) * tier.output) / PER_MILLION;
+  const cached = Math.min(cachedTokens, inputTokens);
+  const inputCost = (inputTokens - cached) * tier.input + cached * tier.input * CACHED_INPUT_SHARE;
+  const usd = (inputCost + (outputTokens + thinkingTokens) * tier.output) / PER_MILLION;
   return { usd, priced: true };
 }
 

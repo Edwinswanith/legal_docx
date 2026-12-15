@@ -157,8 +157,9 @@ async function runOnFile(filePath, { ai, label, outputDir = OUTPUT_DIR, onProgre
 // `shouldStop()` (optional) is asked before each document; a non-empty
 // string stops the batch there, and that string is the reason given for every
 // document not started (used for the per-run budget cap).
-async function runOnFiles(entries, { outputDir = OUTPUT_DIR, onProgress, onUsage, shouldStop = () => null } = {}) {
-  const client = createClient();
+// `ai` is a Gemini client; tests pass a stand-in.
+async function runOnFiles(entries, { outputDir = OUTPUT_DIR, onProgress, onUsage, shouldStop = () => null, ai } = {}) {
+  const client = ai || createClient();
   const results = [];
   for (const entry of entries) {
     const filePath = typeof entry === 'string' ? entry : entry.file;

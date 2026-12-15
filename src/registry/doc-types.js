@@ -114,6 +114,7 @@ const DOC_TYPES = [
     // A search result, not a transfer: its entries feed the title chain and
     // the EC cross-check, but the certificate itself is not a chain link.
     inTitleChain: false,
+    hasPropertySchedule: false,
     description:
       'Issued by the Sub-Registrar (Tamil Nadu: Form 15 if transactions exist, Form 16 "nil encumbrance"), listing every registered transaction on given survey numbers over a period. Look for "ENCUMBRANCE CERTIFICATE" / "வில்லங்கச் சான்றிதழ்" and a table of entries.',
     extraFields: {
@@ -147,6 +148,7 @@ const DOC_TYPES = [
     id: 'PATTA_CHITTA',
     label: 'Patta / Chitta / Adangal',
     inTitleChain: false,
+    hasPropertySchedule: false,
     description:
       'Revenue record naming the land holder for survey numbers in a village (Tamil Nadu: patta, chitta, adangal, A-register, TSLR extract). Look for "PATTA" / "பட்டா" / "சிட்டா" / "அடங்கல்" and a patta number.',
     extraFields: {
@@ -227,6 +229,7 @@ const DOC_TYPES = [
     id: 'BUILDING_APPROVAL',
     label: 'Building Approval / Planning Permission',
     inTitleChain: false,
+    hasPropertySchedule: false,
     description: 'Planning permission or building permit from CMDA, DTCP or a local body. Look for "PLANNING PERMISSION" / "BUILDING PERMIT" / "CMDA" / "DTCP" and a permit number.',
     extraFields: {
       authority: nullableStr('E.g. CMDA, DTCP, the municipality or panchayat.'),

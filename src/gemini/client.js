@@ -1,4 +1,5 @@
 const path = require('path');
+const { logEvent, errorCode } = require('../obs/log');
 const { GoogleGenAI, createUserContent, createPartFromUri } = require('@google/genai');
 const { getClassificationSchema, getExtractionSchema, registryCatalogForPrompt } = require('../registry/build-schema');
 const { usageEntry } = require('../usage/meter');
@@ -63,15 +64,22 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+// Logs one line per call (latency, attempts, outcome) — see src/obs/log.js.
 async function withRetry(fn, { attempts = 3, baseDelayMs = 3000, label = 'request', timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
   let lastErr;
+  const started = Date.now();
   for (let i = 0; i < attempts; i += 1) {
     try {
-      return await withTimeout(fn(), timeoutMs + 15000, label);
+      const result = await withTimeout(fn(), timeoutMs + 15000, label);
+      logEvent('gemini_request', { label, ok: true, attempts: i + 1, ms: Date.now() - started });
+      return result;
     } catch (err) {
       lastErr = err;
       const transient = /503|504|499|UNAVAILABLE|CANCELLED|DEADLINE_EXCEEDED|deadline|timeout|ETIMEDOUT|ECONNRESET/i.test(err.message || err.name || '');
-      if (!transient || i === attempts - 1) throw err;
+      if (!transient || i === attempts - 1) {
+        logEvent('gemini_request', { label, ok: false, attempts: i + 1, ms: Date.now() - started, error: errorCode(err) });
+        throw err;
+      }
       await new Promise((resolve) => setTimeout(resolve, baseDelayMs * 2 ** i));
     }
   }
@@ -106,7 +114,12 @@ If nothing in the registry genuinely fits, return UNCLASSIFIED and suggest a lab
 // Every generateContent call reports its token usage through the caller's
 // optional onUsage(entry) — see src/usage/meter.js.
 function reportUsage(onUsage, step, requestedModel, response) {
-  if (onUsage) onUsage(usageEntry({ step, requestedModel, response }));
+  const entry = usageEntry({ step, requestedModel, response });
+  logEvent('gemini_usage', {
+    step, model: entry.model, inputTokens: entry.inputTokens, cachedTokens: entry.cachedTokens, outputTokens: entry.outputTokens,
+    thinkingTokens: entry.thinkingTokens, usd: entry.usd, priced: entry.priced,
+  });
+  if (onUsage) onUsage(entry);
 }
 
 async function classifyDocument(ai, file, { onUsage } = {}) {

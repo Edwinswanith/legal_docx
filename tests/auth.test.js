@@ -230,3 +230,24 @@ test('upload filenames are reduced to safe, unique names', () => {
     .map((originalname) => ({ originalname, buffer: null }))).map((f) => f.storedName);
   assert.deepStrictEqual(names, ['document-1.pdf', 'document-2.pdf', 'passwd', 'x.pdf', 'a.pdf', '6-a.pdf', 'பத்திரம்.pdf']);
 });
+
+test('per-user limit counts requests per user and answers 429 with Retry-After', () => {
+  const { perUserLimit } = require('../src/auth/user-limit');
+  let t = 0;
+  const limit = perUserLimit({ max: 2, windowMs: 1000, what: 'uploads', now: () => t });
+  const hit = (username) => {
+    const out = { status: 200, headers: {} };
+    const res = { set: (k, v) => { out.headers[k] = v; }, status: (s) => { out.status = s; return { json: (b) => { out.body = b; } }; } };
+    limit({ user: { username } }, res, () => {});
+    return out;
+  };
+  assert.strictEqual(hit('a').status, 200);
+  assert.strictEqual(hit('a').status, 200);
+  const blocked = hit('a');
+  assert.strictEqual(blocked.status, 429);
+  assert.strictEqual(blocked.headers['Retry-After'], '1');
+  assert.match(blocked.body.error, /limit is 2 an hour/);
+  assert.strictEqual(hit('b').status, 200, 'other users are unaffected');
+  t = 1001;
+  assert.strictEqual(hit('a').status, 200, 'window rolls over');
+});

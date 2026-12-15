@@ -103,3 +103,22 @@ test('low stamp duty, short chain, patta mismatch and missing heirs', () => {
   const first = findRedFlags(m, NOW)[0];
   assert.strictEqual(first.severity, 'danger', 'serious flags sort first');
 });
+
+test('certificates join the deed group they belong to', () => {
+  const { groupIntoMatters } = require('../src/pipeline/group-matters');
+  const rec = (label, type, extraction) => ({ label, classification: { documentType: type }, extraction });
+  const deedA = rec('a', 'SALE_DEED', { propertySchedules: [{ village: 'Pallavaram', oldSurveyNumber: '130/2' }], parties: [{ role: 'VENDOR', fullName: 'S. Gandhimathi' }] });
+  const deedB = rec('b', 'SALE_DEED', { propertySchedules: [{ village: 'Sholinganallur', oldSurveyNumber: '342/1' }], parties: [{ role: 'VENDOR', fullName: 'K. Ramesh' }] });
+  const ec = rec('ec', 'ENCUMBRANCE_CERTIFICATE', { surveyNumbersSearched: ['130/2'] });
+  const patta = rec('patta', 'PATTA_CHITTA', { landRecords: [{ surveyNumber: '342', subDivision: '1' }] });
+  const death = rec('death', 'DEATH_CERTIFICATE', { deceasedName: 'Gandhimathi S' });
+  const stray = rec('stray', 'BUILDING_APPROVAL', {});
+  const { matters } = groupIntoMatters([deedA, deedB, ec, patta, death, stray]);
+  const groupOf = (label) => matters.find((g) => g.some((r) => r.label === label)).map((r) => r.label).sort();
+  assert.deepStrictEqual(groupOf('ec'), ['a', 'death', 'ec']);
+  assert.deepStrictEqual(groupOf('patta'), ['b', 'patta']);
+  assert.deepStrictEqual(groupOf('stray'), ['stray'], 'no evidence and two properties: left on its own');
+
+  const single = groupIntoMatters([deedA, stray]).matters;
+  assert.strictEqual(single.length, 1, 'one property in the upload: the certificate joins it');
+});

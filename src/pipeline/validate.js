@@ -22,11 +22,13 @@ function normalize(unit) {
 // `typeId` (optional) lets certificate types (death, legal heir) skip the
 // property-schedule expectation; see expectsPropertySchedule in the registry.
 function validateExtraction(extraction, typeId = null) {
-  const { expectsPropertySchedule } = require('../registry/doc-types');
+  const { expectsPropertySchedule, isChainType } = require('../registry/doc-types');
   const warnings = [];
   const errors = [];
+  // Certificates (EC, patta, death certificate…) have no parties or deed number.
+  const isDeed = !typeId || isChainType(typeId);
 
-  if (!extraction.parties || extraction.parties.length === 0) {
+  if (isDeed && (!extraction.parties || extraction.parties.length === 0)) {
     errors.push('No parties extracted — every document in this registry should name at least one party.');
   }
   if ((!typeId || expectsPropertySchedule(typeId)) && (!extraction.propertySchedules || extraction.propertySchedules.length === 0)) {
@@ -74,7 +76,7 @@ function validateExtraction(extraction, typeId = null) {
     }
   });
 
-  if (!extraction.documentNumber || !extraction.documentYear) {
+  if (isDeed && (!extraction.documentNumber || !extraction.documentYear)) {
     warnings.push('documentNumber/documentYear incomplete — needed to place this document in the title chain unambiguously.');
   }
 

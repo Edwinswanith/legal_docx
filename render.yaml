@@ -38,6 +38,11 @@ services:
       # Days after a run finishes before its source scans (Aadhaar/PAN) are deleted.
       - key: RETENTION_DAYS
         value: "30"
+      # Per-user limits on uploads and translations, per hour.
+      - key: RUNS_PER_HOUR
+        value: "20"
+      - key: TRANSLATIONS_PER_HOUR
+        value: "30"
     # Free-tier disk is ephemeral (wiped on every restart/redeploy) — that's
     # deliberate here: output/current/ is meant to hold only the most recent
     # upload and its generated report, never a history. No persistent disk

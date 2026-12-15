@@ -91,3 +91,16 @@ test('the price sheet warns about the flash price rise two weeks ahead', () => {
   const pro = soon.models.find((m) => m.name === 'Gemini 3.1 Pro');
   assert.strictEqual(pro.periods[0].tiers[1].maxPromptTokens, null); // Infinity is not JSON
 });
+
+test('cached input tokens are billed at a tenth of the input rate', () => {
+  const { priceCall } = require('../src/usage/pricing');
+  const at = '2026-12-15T00:00:00Z';
+  const full = priceCall({ model: 'gemini-3.1-pro-preview', inputTokens: 100_000, at }).usd;
+  const cached = priceCall({ model: 'gemini-3.1-pro-preview', inputTokens: 100_000, cachedTokens: 100_000, at }).usd;
+  assert.ok(Math.abs(full - 0.2) < 1e-9);
+  assert.ok(Math.abs(cached - 0.02) < 1e-9);
+  const { usageEntry } = require('../src/usage/meter');
+  const e = usageEntry({ step: 'translate', requestedModel: 'gemini-3.8-flash', at, response: { usageMetadata: { promptTokenCount: 1000, cachedContentTokenCount: 800, candidatesTokenCount: 0 } } });
+  assert.strictEqual(e.cachedTokens, 800);
+  assert.ok(Math.abs(e.usd - (200 * 0.75 + 800 * 0.075) / 1e6) < 1e-12);
+});

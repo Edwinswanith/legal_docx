@@ -16,6 +16,7 @@ const express = require('express');
 const { createTranslationRoutes, publicJobs } = require('../translate/routes');
 const { createReviewRoutes } = require('../review/routes');
 const { createReportTranslationRoutes } = require('../translate/report-routes');
+const { runLimit, translationLimit } = require('../auth/user-limit');
 
 const MATTER_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const RUN_ID_RE = /^[a-f0-9-]{36}$/;
@@ -60,8 +61,11 @@ function createRunRoutes({ manager, auth, upload, safeUploadNames, budgetStopFor
       return next(err);
     }
   }
-  router.post('/api/runs', requireUser, upload.array('files', 20), startRun);
-  router.post('/api/run', requireUser, upload.array('files', 20), startRun);
+  const uploadsPerUser = runLimit();
+  router.post('/api/runs', requireUser, uploadsPerUser, upload.array('files', 20), startRun);
+  router.post('/api/run', requireUser, uploadsPerUser, upload.array('files', 20), startRun);
+  // Gemini-spending translation endpoints share one per-user budget.
+  router.post(['/api/runs/:id/translate', '/api/runs/:id/reports/:matterId/tamil'], requireUser, translationLimit());
 
   router.get('/api/runs', requireUser, async (req, res, next) => {
     try {

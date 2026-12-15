@@ -14,7 +14,8 @@
     "serve": "node server.js",
     "test": "node --test tests/*.test.js",
     "gold:init": "node scripts/gold.js init",
-    "gold:score": "node scripts/gold.js score"
+    "gold:score": "node scripts/gold.js score",
+    "benchmark": "node --env-file=.env scripts/benchmark.js --models pro --runs 1"
   },
   "dependencies": {
     "@google/genai": "^2.21.0",

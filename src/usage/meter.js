@@ -12,14 +12,16 @@ function usageEntry({ step, label = null, requestedModel, response, at = new Dat
   const inputTokens = meta.promptTokenCount || 0;
   const outputTokens = meta.candidatesTokenCount || 0;
   const thinkingTokens = meta.thoughtsTokenCount || 0;
+  const cachedTokens = meta.cachedContentTokenCount || 0;
   const model = response?.modelVersion || requestedModel;
-  const { usd, priced } = priceCall({ model, inputTokens, outputTokens, thinkingTokens, at });
+  const { usd, priced } = priceCall({ model, inputTokens, cachedTokens, outputTokens, thinkingTokens, at });
   return Object.freeze({
     step,
     label,
     model,
     at,
     inputTokens,
+    cachedTokens,
     outputTokens,
     thinkingTokens,
     totalTokens: meta.totalTokenCount || inputTokens + outputTokens + thinkingTokens,

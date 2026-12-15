@@ -11,11 +11,11 @@ const { buildReportData } = require('./report-data');
 const { generateReportFile } = require('./generate-report');
 const { generateReviewHtml } = require('./review-html');
 
-async function processBatch(entries, { outputDir, onProgress, onUsage, shouldStop, onPhase = () => {} } = {}) {
+async function processBatch(entries, { outputDir, onProgress, onUsage, shouldStop, onPhase = () => {}, ai } = {}) {
   const extractionsDir = path.join(outputDir, 'extractions');
   fs.mkdirSync(extractionsDir, { recursive: true });
 
-  const results = await runOnFiles(entries, { outputDir: extractionsDir, onProgress, onUsage, shouldStop });
+  const results = await runOnFiles(entries, { outputDir: extractionsDir, onProgress, onUsage, shouldStop, ai });
 
   onPhase('finishing'); // title chain, report and review page
   const { matters, unclassified, reviewPath } = await writeOutputs(loadExtractionRecords(extractionsDir), outputDir);
