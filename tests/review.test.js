@@ -158,3 +158,64 @@ test('a reviewer corrects a field, checks the document, rebuilds and approves th
     server.close();
   }
 });
+
+// ---- Tamil report ---------------------------------------------------------------------
+
+test('Tamil report: made once per report version, with bilingual headings, cached and refreshed after changes', async () => {
+  const users = await new FileUserStore(path.join(tmp('us-'), 'users.json')).init();
+  await users.create({ username: 'priya', passwordHash: await hashPassword('priya-password'), role: 'admin' });
+  await users.create({ username: 'ravi', passwordHash: await hashPassword('ravi-password'), role: 'user' });
+  const store = await new FileRunStore(tmp('rs-')).init();
+  const manager = createRunManager({
+    store, rootDir: tmp('runs-'), timings: createTimings(null), docTypeLabel: () => 'Sale Deed', usdToInr: 95, processBatch: fakeBatch, logger: quiet,
+  });
+  let calls = 0;
+  const translateReport = async (texts, { onUsage }) => {
+    calls += 1;
+    onUsage({ step: 'translate', model: 'gemini-3.8-flash', inputTokens: 100, outputTokens: 100, thinkingTokens: 0, totalTokens: 200, usd: 0.001, priced: true });
+    return texts.map((t) => `தமிழ்: ${t}`);
+  };
+  const server = createApp({ store: users, secret: 'x'.repeat(40), logger: quiet, manager, translateReport }).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const login = async (u, p) => (await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ username: u, password: p }) })).headers.get('set-cookie').split(';')[0];
+    const cookie = await login('priya', 'priya-password');
+    const call = async (method, url, body, who = cookie) => {
+      const res = await fetch(`${base}${url}`, { method, headers: { cookie: who, 'X-Requested-With': 'fetch', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    };
+    const form = new FormData();
+    form.append('files', new Blob(['%PDF-1.4 <</Type /Page>>']), 'deed.pdf');
+    const { id } = await (await fetch(`${base}/api/runs`, { method: 'POST', headers: { cookie, 'X-Requested-With': 'fetch' }, body: form })).json();
+    for (let i = 0; i < 200 && (await call('GET', `/api/runs/${id}`)).body.status !== 'done'; i += 1) await new Promise((r) => setTimeout(r, 10));
+
+    const make = `/api/runs/${id}/reports/MATTER-1/tamil`;
+    assert.strictEqual((await call('POST', `/api/runs/${id}/reports/../tamil`)).status, 404);
+    assert.strictEqual((await call('POST', `/api/runs/${id}/reports/MATTER-9/tamil`)).status, 404);
+    assert.strictEqual((await call('POST', make, null, await login('ravi', 'ravi-password'))).status, 404); // not ravi's run
+    const first = await call('POST', make);
+    assert.strictEqual(first.status, 200);
+    assert.strictEqual(calls, 1);
+    assert.strictEqual((await call('POST', make)).body.reused, true); // cached
+    assert.strictEqual(calls, 1);
+
+    const dl = await fetch(`${base}${first.body.url}`, { headers: { cookie } });
+    assert.strictEqual(dl.status, 200);
+    const file = path.join(tmp('ta-'), 'r.docx');
+    fs.writeFileSync(file, Buffer.from(await dl.arrayBuffer()));
+    const text = await reportText(file);
+    assert.match(text, /சட்ட ஆய்வு அறிக்கை \/ LEGAL SCRUTINY REPORT/);
+    assert.match(text, /தமிழ்: /);
+    assert.match(text, /English report is the original/);
+    assert.ok(!text.includes('2341 2341 2346'));
+    assert.ok((await call('GET', `/api/runs/${id}`)).body.usage.byStep.translate, 'translation cost is recorded on the run');
+
+    // A correction changes the English report, so the next request translates again.
+    await call('PUT', `/api/runs/${id}/documents/deed/fields`, { path: 'propertySchedules[0].oldSurveyNumber', value: '130/1' });
+    await call('POST', `/api/runs/${id}/rebuild`);
+    assert.strictEqual((await call('POST', make)).body.reused, undefined);
+    assert.strictEqual(calls, 2);
+  } finally {
+    server.close();
+  }
+});

@@ -18,6 +18,37 @@ const GRAY = '808080';
 const LABEL_COLOR = '444444';
 const RULE_COLOR = 'BFBFBF';
 
+// Headings and cover labels; a translated report passes its own (bilingual)
+// set in reportData.labels.
+const ENGLISH_LABELS = Object.freeze({
+  title: 'LEGAL SCRUTINY REPORT',
+  referenceNo: 'Reference No.:',
+  dateOfReport: 'Date of Report:',
+  clientPurchaser: 'Client / Purchaser:',
+  vendors: 'Vendor(s):',
+  propertySchedule: 'Property / Schedule:',
+  surveyNo: 'Survey No. (Old → New):',
+  preparedBy: 'Prepared By (Advocate):',
+  enrollment: 'Enrollment / Bar No.:',
+  sections: {
+    section1: 'DOCUMENT DESCRIPTION',
+    section2: 'TITLE FLOW FOR THE PAST 35 YEARS',
+    section3: 'VENDOR AND PURCHASER DETAILS',
+    section4: 'OLD SURVEY NUMBER AND NEW SURVEY NUMBER',
+    section5: 'EXTENT DETAILS',
+  },
+  findings: 'Findings',
+  redFlags: 'POINTS REQUIRING ATTENTION',
+  redFlagsLabel: 'System checks',
+  conclusion: 'CONCLUSION',
+  conclusionIntro: 'Based on the scrutiny of the available title documents, the system-suggested position on each point is (advocate confirmation required before issue):',
+  finalOpinion: 'Final Legal Opinion:',
+  overallOpinion: 'Overall Opinion',
+  machineNote: null,
+});
+// Word uses the complex-script font for Tamil text.
+const FONT = { ascii: 'Calibri', hAnsi: 'Calibri', cs: 'Nirmala UI' };
+
 function sectionHeading(number, title) {
   return new Paragraph({
     heading: HeadingLevel.HEADING_1,
@@ -38,7 +69,7 @@ function plainHeading(title) {
 
 // Renders free text (possibly multi-line, with a leading DRAFT_NOTE) as a
 // shaded findings block, one Paragraph per line so nothing collapses.
-function findingsBlock(text, label = 'Findings') {
+function findingsBlock(text, label = ENGLISH_LABELS.findings) {
   const lines = String(text).split('\n');
   return new Table({
     width: { size: CONTENT_WIDTH, type: WidthType.DXA },
@@ -130,13 +161,14 @@ function conclusionRow(number, question, systemSuggested) {
 
 function generateReportBuffer(reportData) {
   const children = [];
+  const L = { ...ENGLISH_LABELS, ...(reportData.labels || {}) };
 
   children.push(
     new Paragraph({
       heading: HeadingLevel.TITLE,
       alignment: AlignmentType.CENTER,
       spacing: { after: 60 },
-      children: [new TextRun({ text: 'LEGAL SCRUTINY REPORT', bold: true })],
+      children: [new TextRun({ text: L.title, bold: true })],
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -144,42 +176,44 @@ function generateReportBuffer(reportData) {
       children: [new TextRun({ text: `(${reportData.subtitle || 'Title Verification Report — System-Generated Draft'})`, italics: true, color: GRAY })],
     }),
   );
+  if (L.machineNote) {
+    children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 }, children: [new TextRun({ text: L.machineNote, bold: true, color: '9C2B2B', size: 20 })] }));
+  }
 
   children.push(
     new Table({
       width: { size: CONTENT_WIDTH, type: WidthType.DXA },
       columnWidths: [2600, CONTENT_WIDTH - 2600],
       rows: [
-        coverFieldRow('Reference No.:', reportData.referenceNo),
-        coverFieldRow('Date of Report:', reportData.dateOfReport),
-        coverFieldRow('Client / Purchaser:', reportData.clientPurchaser),
-        coverFieldRow('Vendor(s):', reportData.vendors),
-        coverFieldRow('Property / Schedule:', reportData.propertySchedule),
-        coverFieldRow('Survey No. (Old → New):', reportData.surveyNo),
-        coverFieldRow('Prepared By (Advocate):', '[ADVOCATE / LAW FIRM NAME]'),
-        coverFieldRow('Enrollment / Bar No.:', '[ENROLLMENT NUMBER]'),
+        coverFieldRow(L.referenceNo, reportData.referenceNo),
+        coverFieldRow(L.dateOfReport, reportData.dateOfReport),
+        coverFieldRow(L.clientPurchaser, reportData.clientPurchaser),
+        coverFieldRow(L.vendors, reportData.vendors),
+        coverFieldRow(L.propertySchedule, reportData.propertySchedule),
+        coverFieldRow(L.surveyNo, reportData.surveyNo),
+        coverFieldRow(L.preparedBy, '[ADVOCATE / LAW FIRM NAME]'),
+        coverFieldRow(L.enrollment, '[ENROLLMENT NUMBER]'),
       ],
     }),
   );
   children.push(new Paragraph({ text: '', spacing: { after: 200 } }));
 
-  const SECTION_TITLES = [
-    [1, 'DOCUMENT DESCRIPTION', 'section1'],
-    [2, 'TITLE FLOW FOR THE PAST 35 YEARS', 'section2'],
-    [3, 'VENDOR AND PURCHASER DETAILS', 'section3'],
-    [4, 'OLD SURVEY NUMBER AND NEW SURVEY NUMBER', 'section4'],
-    [5, 'EXTENT DETAILS', 'section5'],
-  ];
-  SECTION_TITLES.forEach(([num, title, key]) => {
-    children.push(sectionHeading(num, title));
-    children.push(findingsBlock(reportData.sections[key]));
+  ['section1', 'section2', 'section3', 'section4', 'section5'].forEach((key, i) => {
+    children.push(sectionHeading(i + 1, L.sections[key]));
+    children.push(findingsBlock(reportData.sections[key], L.findings));
     children.push(new Paragraph({ text: '', spacing: { after: 80 } }));
   });
 
-  children.push(plainHeading('CONCLUSION'));
+  if (reportData.redFlags) {
+    children.push(plainHeading(L.redFlags));
+    children.push(findingsBlock(reportData.redFlags, L.redFlagsLabel));
+    children.push(new Paragraph({ text: '', spacing: { after: 200 } }));
+  }
+
+  children.push(plainHeading(L.conclusion));
   children.push(new Paragraph({
     spacing: { after: 160 },
-    children: [new TextRun('Based on the scrutiny of the available title documents, the system-suggested position on each point is (advocate confirmation required before issue):')],
+    children: [new TextRun(L.conclusionIntro)],
   }));
   reportData.conclusion.forEach((row, i) => {
     children.push(conclusionRow(i + 1, row.question, row.systemSuggested));
@@ -187,8 +221,8 @@ function generateReportBuffer(reportData) {
   });
 
   children.push(new Paragraph({ text: '', spacing: { after: 200 } }));
-  children.push(new Paragraph({ children: [new TextRun({ text: 'Final Legal Opinion:', bold: true })] }));
-  children.push(findingsBlock(reportData.overallOpinion, 'Overall Opinion'));
+  children.push(new Paragraph({ children: [new TextRun({ text: L.finalOpinion, bold: true })] }));
+  children.push(findingsBlock(reportData.overallOpinion, L.overallOpinion));
 
   children.push(new Paragraph({ text: '', spacing: { before: 400 } }));
   children.push(new Paragraph({ children: [new TextRun({ text: 'For [LAW FIRM / ADVOCATE NAME]', bold: true })] }));
@@ -198,7 +232,7 @@ function generateReportBuffer(reportData) {
   children.push(new Paragraph({ children: [new TextRun({ text: '[Date]', italics: true, color: GRAY })] }));
 
   const doc = new Document({
-    styles: { default: { document: { run: { font: 'Calibri', size: 22 } } } },
+    styles: { default: { document: { run: { font: FONT, size: 22 } } } },
     sections: [
       {
         properties: {

@@ -19,14 +19,17 @@ function normalize(unit) {
     .replace(/\.$/, '');
 }
 
-function validateExtraction(extraction) {
+// `typeId` (optional) lets certificate types (death, legal heir) skip the
+// property-schedule expectation; see expectsPropertySchedule in the registry.
+function validateExtraction(extraction, typeId = null) {
+  const { expectsPropertySchedule } = require('../registry/doc-types');
   const warnings = [];
   const errors = [];
 
   if (!extraction.parties || extraction.parties.length === 0) {
     errors.push('No parties extracted — every document in this registry should name at least one party.');
   }
-  if (!extraction.propertySchedules || extraction.propertySchedules.length === 0) {
+  if ((!typeId || expectsPropertySchedule(typeId)) && (!extraction.propertySchedules || extraction.propertySchedules.length === 0)) {
     warnings.push('No property schedule extracted — expected for a title document; confirm the source pages were legible.');
   }
   if (!extraction.citations || extraction.citations.length === 0) {

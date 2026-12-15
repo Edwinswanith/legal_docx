@@ -98,7 +98,14 @@ function attentionItems(matter, matterIdx) {
   const items = [];
   const sec = (name) => `#m${matterIdx}-${name}`;
   const chain = matter.titleChain;
+  const docIndex = new Map(matter.documents.map((d, i) => [d.id, i]));
 
+  // Legal red flags first (the 35-year one is reported just below).
+  (matter.redFlags || []).filter((f) => f.code !== 'CHAIN_SHORT').forEach((f) => {
+    const i = (f.docIds || []).map((id) => docIndex.get(id)).find((n) => n != null);
+    const anchor = i == null ? null : docAnchor(matterIdx, i);
+    items.push({ sev: f.severity, title: f.title, detail: f.detail, href: anchor ? `#${anchor}` : sec('chain'), ...(anchor ? { open: anchor } : {}) });
+  });
   if (!chain.meetsThirtyFiveYearRule) {
     items.push({ sev: 'danger', title: '35-year title history not covered', detail: `The documents trace the title from ${chain.earliestYear ?? '?'} to ${chain.latestYear ?? '?'}.`, href: sec('chain') });
   }

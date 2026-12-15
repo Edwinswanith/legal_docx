@@ -18,6 +18,8 @@ const resultsOf = (matters, unclassified) => ({
     surveyConflicts: m.summary.surveyConflictCount,
     encumbrances: m.encumbrances.length,
     documentsToCheck: m.summary.flaggedDocumentCount,
+    redFlags: (m.redFlags || []).length,
+    seriousRedFlags: (m.redFlags || []).filter((f) => f.severity === 'danger').length,
   })),
   unclassified: unclassified.map((u) => ({ label: u.label, reasoning: u.classification?.reasoning || null })),
 });

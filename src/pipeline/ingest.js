@@ -23,9 +23,9 @@ const MISREAD_WARNING = /does not match the standard|not in the known unit list|
  * Why a first reading should be double-checked, or [] if it looks complete.
  * @returns {string[]} reasons, kept on the record so a reviewer can see them
  */
-function needsSecondReading(extraction, { pages } = {}) {
+function needsSecondReading(extraction, { pages, typeId } = {}) {
   const reasons = [];
-  const validation = validateExtraction(extraction);
+  const validation = validateExtraction(extraction, typeId);
   if (!validation.isClean) reasons.push('validation errors');
   if (validation.warnings.some((w) => MISREAD_WARNING.test(w))) reasons.push('a value looks misread');
   if (pages && pages > LONG_DOCUMENT_PAGES) reasons.push(`long document (${pages} pages)`);
@@ -59,7 +59,7 @@ async function extractWithConsensus(client, file, typeId, progress = () => {}, o
 
   const firstOk = settled.find((r) => r.status === 'fulfilled');
   if (CONSENSUS_MODE === 'adaptive' && CONSENSUS_RUNS > 1) {
-    secondReadingReasons = firstOk ? needsSecondReading(firstOk.value, { pages }) : ['first reading failed'];
+    secondReadingReasons = firstOk ? needsSecondReading(firstOk.value, { pages, typeId }) : ['first reading failed'];
     if (secondReadingReasons.length) {
       const more = CONSENSUS_RUNS - 1;
       total += more;
@@ -125,7 +125,7 @@ async function runOnFile(filePath, { ai, label, outputDir = OUTPUT_DIR, onProgre
     const pages = countPdfPages(fs.readFileSync(filePath));
     ({ extraction, consensus } = await extractWithConsensus(client, file, classification.documentType, progress, recordUsage, { pages }));
     progress('checking');
-    validation = validateExtraction(extraction);
+    validation = validateExtraction(extraction, classification.documentType);
     progress('extracted', { validation });
   }
 

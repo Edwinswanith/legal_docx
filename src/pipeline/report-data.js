@@ -217,6 +217,13 @@ function buildReportData(matter, { review = null } = {}) {
   };
 }
 
+// "Points requiring attention" — the red-flag rules, one numbered line each.
+function redFlagsText(matter) {
+  const flags = matter.redFlags || [];
+  if (!flags.length) return 'No red flags were raised by the automated checks. The advocate should still verify the original documents.';
+  return flags.map((f, i) => `${i + 1}. [${f.severity === 'danger' ? 'Problem' : 'Verify'}] ${f.title}. ${f.detail}`).join('\n');
+}
+
 function buildUnmaskedReportData(matter) {
   const conveyance = mostRecentUploadedConveyance(matter);
   const vendors = conveyance ? joinNames(partiesByRole(conveyance, ['VENDOR', 'SETTLOR', 'DONOR']).map((p) => p.fullName)) : null;
@@ -237,6 +244,7 @@ function buildUnmaskedReportData(matter) {
       section5: section5(matter),
     },
     conclusion: conclusion(matter),
+    redFlags: redFlagsText(matter),
     overallOpinion: `${DRAFT_NOTE}\n\nSummary: ${matter.documents.length} document(s) reviewed, chain reconstructed across ${matter.titleChain.chain.length} entries (${matter.titleChain.unverifiedLinks.length} unverified), ${matter.surveyExtent.surveyConflicts.length} survey conflict(s), ${matter.encumbrances.length} encumbrance item(s). This draft does not constitute a legal opinion.`,
   };
 }

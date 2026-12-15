@@ -246,4 +246,4 @@ function createReviewRoutes({ manager, auth, visibleRun, logger = console }) {
   return router;
 }
 
-module.exports = { createReviewRoutes, documentView, MOVES };
+module.exports = { createReviewRoutes, documentView, reviewForReport, MOVES };

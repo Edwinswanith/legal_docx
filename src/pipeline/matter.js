@@ -5,6 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { findRedFlags } = require('./red-flags');
 const { resolveIdentities } = require('./identity');
 const { buildTitleChain } = require('./title-chain');
 const { reconcileSurveyAndExtent } = require('./survey-extent');
@@ -71,6 +72,7 @@ function buildMatter(records, { matterId } = {}) {
   const titleChain = buildTitleChain(documents);
   const surveyExtent = reconcileSurveyAndExtent(documents);
   const encumbrances = aggregateEncumbrances(documents);
+  const redFlags = findRedFlags({ documents, titleChain, surveyExtent });
 
   const flaggedDocuments = documents.filter((d) => d.confidence !== 'HIGH' || d.warnings.length > 0 || d.errors.length > 0);
 
@@ -83,7 +85,10 @@ function buildMatter(records, { matterId } = {}) {
     titleChain,
     surveyExtent,
     encumbrances,
+    redFlags,
     summary: {
+      redFlagCount: redFlags.length,
+      seriousRedFlagCount: redFlags.filter((f) => f.severity === 'danger').length,
       documentCount: documents.length,
       unclassifiedCount: unclassified.length,
       flaggedDocumentCount: flaggedDocuments.length,

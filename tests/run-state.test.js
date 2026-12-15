@@ -48,7 +48,7 @@ test('finishing a run summarises matters in plain counts', () => {
   assert.strictEqual(s.status, 'done');
   assert.deepStrictEqual(s.matters[0], {
     matterId: 'MATTER-1', documentCount: 2, chainSpan: '1970–2025', meetsThirtyFiveYearRule: true,
-    surveyConflicts: 0, encumbrances: 1, documentsToCheck: 1,
+    surveyConflicts: 0, encumbrances: 1, documentsToCheck: 1, redFlags: 0, seriousRedFlags: 0,
   });
 });
 

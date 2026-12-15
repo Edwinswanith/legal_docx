@@ -98,7 +98,7 @@ function safeUploadNames(files) {
 
 // Builds the app around an already-initialised user store, so tests can pass
 // their own store and secret without touching the environment.
-function createApp({ store, secret, secure = false, logger = console, manager = null, translate, prepareFile }) {
+function createApp({ store, secret, secure = false, logger = console, manager = null, translate, prepareFile, translateReport }) {
   // Tests that only exercise logins get a throwaway run folder.
   const runs = manager || buildManager(new FileRunStore(fs.mkdtempSync(path.join(os.tmpdir(), 'runs-'))).initSync(), {
     rootDir: fs.mkdtempSync(path.join(os.tmpdir(), 'run-files-')),
@@ -159,6 +159,7 @@ function createApp({ store, secret, secure = false, logger = console, manager = 
     logger,
     translate,
     prepareFile,
+    translateReport,
   }));
 
   // Old single-run links still work: they go to the user's latest run.

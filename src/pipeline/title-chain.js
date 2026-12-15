@@ -43,6 +43,12 @@ function summarizeParties(doc, roles) {
   return names.join(', ') || null;
 }
 
+const { isChainType } = require('../registry/doc-types');
+
+// EC "nature of document" values that transfer title, in English or Tamil.
+const TRANSFER_NATURE = /sale|conveyance|gift|settlement|partition|release|exchange|will|கிரைய|விற்பனை|தான|செட்டில்|பாக|விடுதலை|உயில்/i;
+const isTransferNature = (nature) => TRANSFER_NATURE.test(String(nature || ''));
+
 const GIVING_ROLES = ['SETTLOR', 'VENDOR', 'DONOR', 'EXECUTOR', 'PRINCIPAL'];
 const RECEIVING_ROLES = ['SETTLEE', 'PURCHASER', 'DONEE', 'AGENT', 'BANK'];
 
@@ -80,8 +86,9 @@ function buildTitleChain(documents) {
     });
   }
 
-  // (a) uploaded documents themselves
-  documents.forEach((doc) => {
+  // (a) uploaded documents themselves — transfers only; certificates (EC,
+  // patta, death/heir certificates, approvals) are evidence, not links.
+  documents.filter((doc) => isChainType(doc.registryType)).forEach((doc) => {
     const k = key(doc.documentNumber, doc.documentYear);
     upsert(
       k,
@@ -119,6 +126,29 @@ function buildTitleChain(documents) {
           remarks: row.remarks ? `${row.remarks} (per ${doc.label} schedule)` : null,
         },
         'modt-schedule',
+      );
+    });
+  });
+
+  // (b2) Encumbrance Certificate rows that transfer title (sale, gift,
+  // settlement, partition, release…) — mortgages and receipts are
+  // encumbrances, handled in ec-check.js, not chain links.
+  documents.forEach((doc) => {
+    const rows = doc.raw?.entries;
+    if (doc.registryType !== 'ENCUMBRANCE_CERTIFICATE' || !Array.isArray(rows)) return;
+    rows.filter((row) => isTransferNature(row.natureOfDocument)).forEach((row) => {
+      upsert(
+        key(row.documentNumber, row.documentYear),
+        {
+          documentType: row.natureOfDocument,
+          date: row.executionDate || row.registrationDate,
+          year: row.documentYear,
+          executedBy: row.executants,
+          inFavourOf: row.claimants,
+          sourceDocIds: [doc.id],
+          remarks: `per ${doc.label} (EC entry ${row.serialNumber || '?'})`,
+        },
+        'ec-entry',
       );
     });
   });
@@ -169,4 +199,4 @@ function buildTitleChain(documents) {
   };
 }
 
-module.exports = { buildTitleChain };
+module.exports = { isTransferNature, buildTitleChain };
