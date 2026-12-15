@@ -15,7 +15,9 @@ const CLASSIFY_OUTPUT_TOKENS = 350;
 const EXTRACT_OUTPUT_TOKENS = 6500;
 // Bytes per page for PDFs whose pages can't be counted (scans run 100–450 KB a page).
 const BYTES_PER_PAGE = 250000;
-const RANGE = { low: 0.7, high: 1.4 };
+const RANGE = { low: 0.8, high: 1.2 };
+// With adaptive reading most deeds are read once; assume about 1 in 6 is re-read.
+const SECOND_READING_SHARE = 0.15;
 const LEARNING_RATE = 0.3;
 const FACTOR_BOUNDS = [0.3, 4];
 
@@ -58,7 +60,7 @@ function createCostEstimator({ filePath = null, now = () => new Date() } = {}) {
       pagesGuessed: files.filter((f) => !(f.pages > 0)).length,
       inrLow: inr(usdLow * RANGE.low),
       inrHigh: inr(usdHigh * RANGE.high),
-      inrLikely: inr((usdLow + usdHigh) / 2),
+      inrLikely: inr(usdLow + SECOND_READING_SHARE * (usdHigh - usdLow)),
       usdToInr,
       models,
     };

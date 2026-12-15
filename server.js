@@ -61,6 +61,15 @@ const estimateConfig = () => ({
   maxReadings: CONSENSUS_RUNS,
   usdToInr: usdToInrRate(),
 });
+// Teach the estimate from a finished run: only documents that were read
+// count, so a budget stop or a failed file doesn't skew the correction.
+function learnCost(state) {
+  const read = state.files.filter((f) => f.stage === 'done' && f.pages);
+  if (!read.length || read.length !== state.files.filter((f) => f.stage === 'done').length) return;
+  const predicted = costEstimator.estimate(read.map((f) => ({ pages: f.pages })), estimateConfig()).inrLikely;
+  const actual = read.reduce((n, f) => n + (state.usage.byDocument[f.label]?.inr || 0), 0);
+  costEstimator.record(actual, predicted);
+}
 const budgetStop = () => {
   const cap = maxRunInr();
   if (!cap) return null;
@@ -75,7 +84,7 @@ function clearCurrentDir() {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-async function runPipeline(entries, logger = console, predictedInr = null) {
+async function runPipeline(entries, logger = console) {
   try {
     const { matters, unclassified } = await processBatch(entries, {
       shouldStop: budgetStop,
@@ -85,7 +94,7 @@ async function runPipeline(entries, logger = console, predictedInr = null) {
       onPhase: (name) => run.phase(name),
     });
     run.finish(matters, unclassified);
-    if (predictedInr) costEstimator.record(run.get().usage.inr, predictedInr);
+    learnCost(run.get());
   } catch (err) {
     logger.error('[pipeline]', err);
     run.fail('Something went wrong while preparing the report. Please try again.');
@@ -170,8 +179,7 @@ function createApp({ store, secret, secure = false, logger = console }) {
       return res.status(500).json({ error: 'Could not save the uploaded files.' });
     }
 
-    const predicted = costEstimator.estimate(run.get().files.map((f) => ({ pages: f.pages })), estimateConfig()).inrLikely;
-    runPipeline(entries, logger, predicted); // fire and forget — client polls /api/status
+    runPipeline(entries, logger); // fire and forget — client polls /api/status
     return res.json({ ok: true });
   });
 

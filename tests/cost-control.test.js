@@ -26,9 +26,14 @@ test('the estimate grows with pages and gives a range', () => {
   assert.ok(small.inrLow > 0 && small.inrLow < small.inrLikely && small.inrLikely < small.inrHigh);
   assert.ok(big.inrLikely > small.inrLikely);
   assert.strictEqual(big.totalPages, 50);
-  // Measured on 15 Dec: 27 pages read twice on 3.1 Pro cost ₹36.64; the range must cover it.
-  const measured = est.estimate([{ pages: 10, size: 1 }, { pages: 17, size: 1 }], { ...config, minReadings: 2 });
-  assert.ok(measured.inrLow <= 36.64 && 36.64 <= measured.inrHigh, JSON.stringify(measured));
+  // Measured on 15 Dec, 3.1 Pro: the same 27 pages cost ₹36.64 read twice and
+  // ₹17.87 read once (adaptive). Both must fall in range; likely near the second.
+  const pair = [{ pages: 10, size: 1 }, { pages: 17, size: 1 }];
+  const twice = est.estimate(pair, { ...config, minReadings: 2 });
+  assert.ok(twice.inrLow <= 36.64 && 36.64 <= twice.inrHigh, JSON.stringify(twice));
+  const adaptive = est.estimate(pair, config);
+  assert.ok(adaptive.inrLow <= 17.87 && 17.87 <= adaptive.inrHigh, JSON.stringify(adaptive));
+  assert.ok(Math.abs(adaptive.inrLikely - 17.87) / 17.87 < 0.25, JSON.stringify(adaptive));
 });
 
 test('unknown page counts are guessed from file size and reported as guessed', () => {
