@@ -35,7 +35,7 @@
 
   // Fraction (0..1) of one document's work done, plus seconds expected left.
   function fileProgress(file, nowMs) {
-    if (file.stage === 'done' || file.stage === 'error') return { fraction: 1, remainingSec: 0 };
+    if (['done', 'error', 'skipped'].includes(file.stage)) return { fraction: 1, remainingSec: 0 };
     const expected = file.expected || {};
     if (file.stage === 'queued') {
       return { fraction: 0, remainingSec: STEPS.reduce((n, s) => n + (expected[s.id] || 0), 0) };
@@ -71,7 +71,7 @@
     // Documents are processed one after another, so time left adds up.
     const docsLeft = state.phase === 'finishing' ? 0 : perFile.reduce((n, p) => n + p.remainingSec, 0);
     const left = docsLeft + finishingLeft;
-    const active = files.find((f) => !['queued', 'done', 'error'].includes(f.stage)) || null;
+    const active = files.find((f) => !['queued', 'done', 'error', 'skipped'].includes(f.stage)) || null;
     return { percent, remaining: [left * 0.7, left * 1.4], active };
   }
 

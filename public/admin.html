@@ -68,6 +68,17 @@
       </table>
     </div>
   </section>
+
+  <section class="section" id="pricing" aria-live="polite"></section>
+
+  <section class="section" aria-labelledby="glossaryTitle">
+    <h2 class="section-title" id="glossaryTitle">Translation glossary</h2>
+    <div class="panel">
+      <p class="panel-sub">Every translation uses these exact terms. One per line, <code>English = Tamil</code>. Lines starting with # are ignored. An advocate should check the starting list.</p>
+      <textarea id="glossaryText" rows="12" spellcheck="false" aria-label="Glossary terms" style="width:100%;font-family:inherit;font-size:14px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);"></textarea>
+      <div class="btn-row" style="margin-top:12px;"><button class="btn btn-primary" type="button" id="glossarySave">Save glossary</button><span class="hint" id="glossaryHint" role="status"></span></div>
+    </div>
+  </section>
 </main>
 
 <dialog id="resetDialog">
@@ -95,6 +106,8 @@
 </dialog>
 
 <script src="/assets/shell.js"></script>
+<script src="/assets/pricing-panel.js"></script>
+<script src="/assets/glossary-panel.js"></script>
 <script>
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—');

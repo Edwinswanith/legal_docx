@@ -8,8 +8,9 @@
 
 const { createUserContent, createPartFromUri } = require('@google/genai');
 const { withRetry, reportUsage } = require('../gemini/client');
+const { glossaryPrompt } = require('./glossary');
 
-const TRANSLATE_MODEL = process.env.GEMINI_TRANSLATE_MODEL || 'gemini-flash-latest';
+const TRANSLATE_MODEL = require('../gemini/models').modelFor('translate');
 const PAGES_PER_CHUNK = Math.max(1, Number(process.env.TRANSLATE_PAGES_PER_CHUNK) || 5);
 const TRANSLATE_TIMEOUT_MS = Number(process.env.GEMINI_TRANSLATE_TIMEOUT_MS) || 180000;
 // Upper bound when the PDF's page count could not be read (see below).
@@ -37,7 +38,7 @@ const RESPONSE_SCHEMA = {
   required: ['pages'],
 };
 
-function translatePrompt({ from, to }, firstPage, lastPage) {
+function translatePrompt({ from, to }, firstPage, lastPage, glossary = []) {
   const range = firstPage === lastPage ? `page ${firstPage}` : `pages ${firstPage} to ${lastPage}`;
   return `You are translating a scanned Indian property/title document (deed, power of attorney, receipt, etc.) for a lawyer.
 
@@ -50,7 +51,7 @@ Rules:
 - Use the standard legal term in ${to} for legal terms (e.g. vendor, purchaser, schedule property, encumbrance).
 - Where text cannot be read, write [illegible]. Describe seals, signatures and photos in square brackets, e.g. [Seal of the Sub-Registrar], [Signature], [Photograph].
 - If a page has no text, return it with the text [Blank page].
-- If the document has fewer pages than asked for, return only the pages that exist — never make up a page.`;
+- If the document has fewer pages than asked for, return only the pages that exist — never make up a page.${glossaryPrompt(glossary, { from })}`;
 }
 
 function chunkRanges(pageCount, size = PAGES_PER_CHUNK) {
@@ -61,12 +62,12 @@ function chunkRanges(pageCount, size = PAGES_PER_CHUNK) {
   return ranges;
 }
 
-async function translateRange(ai, file, direction, [firstPage, lastPage], onUsage) {
+async function translateRange(ai, file, direction, [firstPage, lastPage], onUsage, glossary) {
   const response = await withRetry(
     () =>
       ai.models.generateContent({
         model: TRANSLATE_MODEL,
-        contents: createUserContent([createPartFromUri(file.uri, file.mimeType), translatePrompt(DIRECTIONS[direction], firstPage, lastPage)]),
+        contents: createUserContent([createPartFromUri(file.uri, file.mimeType), translatePrompt(DIRECTIONS[direction], firstPage, lastPage, glossary)]),
         config: {
           responseMimeType: 'application/json',
           responseSchema: RESPONSE_SCHEMA,
@@ -97,11 +98,11 @@ async function translateRange(ai, file, direction, [firstPage, lastPage], onUsag
 // next chunk until one comes back short — the document has ended — or empty.
 // Pages missing inside a full chunk can't be told apart from the end, so
 // none are reported missing here.
-async function translateUnknownLength(ai, file, { direction, onUsage, onChunk }) {
+async function translateUnknownLength(ai, file, { direction, onUsage, onChunk, glossary }) {
   let pages = [];
   let model = TRANSLATE_MODEL;
   for (let first = 1, done = 0; first <= MAX_UNKNOWN_PAGES; first += PAGES_PER_CHUNK) {
-    const result = await translateRange(ai, file, direction, [first, first + PAGES_PER_CHUNK - 1], onUsage);
+    const result = await translateRange(ai, file, direction, [first, first + PAGES_PER_CHUNK - 1], onUsage, glossary);
     pages = [...pages, ...result.pages];
     model = result.model;
     done += 1;
@@ -118,15 +119,15 @@ async function translateUnknownLength(ai, file, { direction, onUsage, onChunk })
  * @param {{ direction: 'ta-en'|'en-ta', pageCount: number|null, onUsage?: Function, onChunk?: Function }} options
  * @returns {Promise<{ direction: string, model: string, pages: {page:number,text:string}[], missingPages: number[] }>}
  */
-async function translateDocument(ai, file, { direction, pageCount, onUsage, onChunk = () => {} }) {
+async function translateDocument(ai, file, { direction, pageCount, onUsage, onChunk = () => {}, glossary = [] }) {
   if (!isDirection(direction)) throw new Error(`Unknown translation direction: ${direction}`);
-  if (!pageCount) return translateUnknownLength(ai, file, { direction, onUsage, onChunk });
+  if (!pageCount) return translateUnknownLength(ai, file, { direction, onUsage, onChunk, glossary });
   const ranges = chunkRanges(pageCount);
   let pages = [];
   let missingPages = [];
   let model = TRANSLATE_MODEL;
   for (const [i, range] of ranges.entries()) {
-    const result = await translateRange(ai, file, direction, range, onUsage);
+    const result = await translateRange(ai, file, direction, range, onUsage, glossary);
     pages = [...pages, ...result.pages];
     model = result.model;
     missingPages = [...missingPages, ...result.missing];

@@ -91,6 +91,7 @@
 <script src="/assets/shell.js"></script>
 <script src="/assets/progress.js"></script>
 <script src="/assets/results-extras.js"></script>
+<script src="/assets/pdf-pages.js"></script>
 <script>
 const { apiFetch } = window.Shell;
 const dropzone = document.getElementById('dropzone');
@@ -130,6 +131,33 @@ function renderFileList() {
   });
   runBtn.disabled = selectedFiles.length === 0;
   runHint.textContent = selectedFiles.length ? `${plural(selectedFiles.length, 'file')} ready` : '';
+  showEstimate();
+}
+
+// Cost estimate for the chosen files, shown next to the Process button.
+// Page counts are cached per file; a newer selection cancels an older request.
+const pageCounts = new WeakMap();
+let estimateSeq = 0;
+const rupeesRound = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+async function showEstimate() {
+  const seq = ++estimateSeq;
+  if (!selectedFiles.length) return;
+  try {
+    const files = await Promise.all(selectedFiles.map(async (f) => {
+      if (!pageCounts.has(f)) pageCounts.set(f, await window.PdfPages.countFilePages(f));
+      return { pages: pageCounts.get(f), size: f.size };
+    }));
+    const res = await apiFetch('/api/estimate', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ files }),
+    });
+    if (!res.ok || seq !== estimateSeq) return;
+    const e = await res.json();
+    const guessed = e.pagesGuessed ? ` (${e.pagesGuessed} page count${e.pagesGuessed > 1 ? 's' : ''} guessed from size)` : '';
+    const cap = e.maxRunInr ? ` · stops at ${rupeesRound(e.maxRunInr)}` : '';
+    runHint.textContent = `${plural(selectedFiles.length, 'file')} · ${e.totalPages} pages · estimated ${rupeesRound(e.inrLow)}–${rupeesRound(e.inrHigh)} in Gemini costs${guessed}${cap}`;
+  } catch {
+    // the estimate is a nicety; the upload works without it
+  }
 }
 
 function addFiles(fileListLike) {
@@ -207,6 +235,7 @@ function renderSteps(file, state) {
 function fileStatusText(f, nowMs) {
   if (f.stage === 'queued') return 'Waiting';
   if (f.stage === 'error') return 'Couldn’t read this file — try uploading it again';
+  if (f.stage === 'skipped') return `Not processed — ${f.error}`;
   if (f.stage === 'done') return f.documentTypeLabel ? `Done · ${f.documentTypeLabel}` : 'Done';
   return `${P.STEPS.find((s) => s.id === f.stage)?.label || 'Working'}…`;
 }
@@ -217,7 +246,7 @@ function renderFiles(state, nowMs) {
   if (files.length < 2) return;
   fileProgressEl.innerHTML = files.map((f) => {
     const pct = Math.round(100 * P.fileProgress(f, nowMs).fraction);
-    const cls = f.stage === 'done' ? 'done' : f.stage === 'error' ? 'error' : '';
+    const cls = f.stage === 'done' ? 'done' : (f.stage === 'error' || f.stage === 'skipped') ? 'error' : '';
     return `<li class="${cls}"><span class="fname">${esc(f.label)}</span><span class="mini"><div style="width:${pct}%"></div></span><span class="fstatus">${esc(fileStatusText(f, nowMs))}</span></li>`;
   }).join('');
 }
@@ -247,11 +276,13 @@ function tick() {
   if (state.status === 'done') {
     setBar(100);
     const failed = files.filter((f) => f.stage === 'error').length;
-    titleEl.textContent = failed ? 'Report ready, with problems' : 'Report ready';
+    const skipped = files.filter((f) => f.stage === 'skipped').length;
+    titleEl.textContent = failed || skipped ? 'Report ready, with problems' : 'Report ready';
     const toCheck = (state.matters || []).reduce((n, m) => n + (m.documentsToCheck || 0), 0);
     subEl.textContent = [
-      plural(files.length - failed, 'document') + ' processed',
+      plural(files.length - failed - skipped, 'document') + ' processed',
       failed ? `${failed} couldn’t be read` : null,
+      skipped ? `${skipped} not processed (budget reached)` : null,
       toCheck ? `${plural(toCheck, 'document')} to check` : 'nothing flagged',
     ].filter(Boolean).join(' · ');
     document.getElementById('progressEta').textContent = '';

@@ -208,3 +208,24 @@ test('a failed translation is reported without leaking the error detail', async 
     assert.doesNotMatch(jobs.list()[0].error, /secret/);
   });
 });
+
+// ---- glossary -----------------------------------------------------------------
+
+test('glossary text is parsed, validated and saved', () => {
+  const { createGlossaryStore, parseGlossaryText, SEED } = require('../src/translate/glossary');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gl-')), 'g.json');
+  const store = createGlossaryStore(file);
+  assert.strictEqual(store.list().length, SEED.length);
+  const saved = store.save(parseGlossaryText('# comment\nVendor = விற்பவர்\n\n  Sale  Deed =  கிரையப் பத்திரம் '));
+  assert.deepStrictEqual(saved, [['Vendor', 'விற்பவர்'], ['Sale Deed', 'கிரையப் பத்திரம்']]);
+  assert.deepStrictEqual(createGlossaryStore(file).list(), saved); // persisted
+  assert.throws(() => store.save(parseGlossaryText('Vendor')), /English = Tamil/);
+  assert.throws(() => store.save(parseGlossaryText('Vendor = ')), /both/);
+});
+
+test('the glossary goes into the prompt in the right direction', () => {
+  const terms = [['Vendor', 'விற்பவர்']];
+  assert.match(translatePrompt(DIRECTIONS['en-ta'], 1, 2, terms), /Vendor → விற்பவர்/);
+  assert.match(translatePrompt(DIRECTIONS['ta-en'], 1, 2, terms), /விற்பவர் → Vendor/);
+  assert.doesNotMatch(translatePrompt(DIRECTIONS['ta-en'], 1, 2, []), /legal terms wherever/);
+});

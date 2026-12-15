@@ -79,3 +79,15 @@ test('run state reports usage and resets it on a new run', () => {
   run.start([{ label: 'b' }], 'x');
   assert.strictEqual(run.get().usage.calls, 0);
 });
+
+test('the price sheet warns about the flash price rise two weeks ahead', () => {
+  const { priceSheet } = require('../src/usage/pricing');
+  const soon = priceSheet({ now: new Date('2026-12-20T00:00:00Z') });
+  assert.strictEqual(soon.upcomingChanges.length, 1);
+  assert.strictEqual(soon.upcomingChanges[0].name, 'Gemini 3.8 Flash');
+  assert.strictEqual(soon.upcomingChanges[0].to.input, 1.5);
+  assert.strictEqual(priceSheet({ now: new Date('2026-11-01T00:00:00Z') }).upcomingChanges.length, 0);
+  assert.strictEqual(priceSheet({ now: new Date('2027-03-01T00:00:00Z') }).stale, true);
+  const pro = soon.models.find((m) => m.name === 'Gemini 3.1 Pro');
+  assert.strictEqual(pro.periods[0].tiers[1].maxPromptTokens, null); // Infinity is not JSON
+});

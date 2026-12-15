@@ -93,6 +93,8 @@ function createRunState({ timings, docTypeLabel = (id) => id, now = () => new Da
             return enterStep(f, 'done');
           case 'error':
             return { ...f, stage: 'error', stageStartedAt: iso(), error: extra.message || 'failed' };
+          case 'skipped':
+            return { ...f, stage: 'skipped', stageStartedAt: iso(), error: extra.message || 'skipped' };
           default:
             return f;
         }

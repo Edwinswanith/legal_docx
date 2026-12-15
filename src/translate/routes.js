@@ -17,10 +17,10 @@ const JOB_ID_RE = /^[a-f0-9]{16}$/;
 const fileKey = (id) => crypto.createHash('sha256').update(id).digest('hex').slice(0, 16);
 
 /**
- * @param {{ run: object, jobs: object, uploads: () => {label:string,file:string}[], outputDir: string, requireUser: Function, logger?: Console, translate?: Function, prepareFile?: Function }} deps
+ * @param {{ run: object, jobs: object, uploads: () => {label:string,file:string}[], outputDir: string, requireUser: Function, logger?: Console, translate?: Function, prepareFile?: Function, budgetStop?: () => string|null }} deps
  *   translate/prepareFile default to the real Gemini calls; tests pass fakes.
  */
-function createTranslationRoutes({ run, jobs, uploads, outputDir, requireUser, logger = console, translate, prepareFile }) {
+function createTranslationRoutes({ run, jobs, uploads, outputDir, requireUser, logger = console, translate, prepareFile, budgetStop = () => null, glossary = () => [] }) {
   const router = express.Router();
   const doPrepare = prepareFile || ((filePath) => {
     const ai = createClient();
@@ -36,6 +36,7 @@ function createTranslationRoutes({ run, jobs, uploads, outputDir, requireUser, l
         pageCount,
         onUsage: (entry) => run.addUsage({ ...entry, label }),
         onChunk: (p) => jobs.progress(id, p),
+        glossary: glossary(),
       });
       const fileName = `${fileKey(id)}.docx`;
       fs.mkdirSync(outputDir, { recursive: true });
@@ -65,6 +66,8 @@ function createTranslationRoutes({ run, jobs, uploads, outputDir, requireUser, l
     if (jobs.isRunning()) {
       return res.status(409).json({ error: 'Another translation is in progress — wait for it to finish.' });
     }
+    const overBudget = budgetStop();
+    if (overBudget) return res.status(409).json({ error: `Not translated: ${overBudget}.` });
     const id = jobs.start({ label, direction, startedBy: req.user.username });
     runJob(id, { label, direction, filePath: upload.file, pageCount: fileState.pages }); // fire and forget
     return res.status(202).json({ ok: true, id: fileKey(id) });

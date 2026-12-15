@@ -54,3 +54,17 @@ test('patience note appears only when a step runs long', () => {
   assert.match(P.patienceNote(file, at(70)), /Large or handwritten/);
   assert.match(P.patienceNote(file, at(200)), /longer than usual/);
 });
+
+test('pages hidden in compressed object streams are still counted', () => {
+  const zlib = require('zlib');
+  const { countPdfPages } = require('../src/pipeline/timings');
+  const inner = Buffer.from('1 0 2 40 <</Type/Page/Parent 9 0 R>> <</Type/Page/Parent 9 0 R>> <</Type/Pages/Count 2>>', 'latin1');
+  const data = zlib.deflateSync(inner);
+  const pdf = Buffer.concat([
+    Buffer.from(`%PDF-1.7\n4 0 obj\n<</Filter/FlateDecode/First 10/Length ${data.length}/N 3/Type/ObjStm>>stream\r\n`, 'latin1'),
+    data,
+    Buffer.from('\r\nendstream\nendobj\n%%EOF', 'latin1'),
+  ]);
+  assert.strictEqual(countPdfPages(pdf), 2);
+  assert.strictEqual(countPdfPages(Buffer.from('not a pdf')), null);
+});

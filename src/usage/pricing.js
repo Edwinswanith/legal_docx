@@ -9,8 +9,12 @@
 // so an alias moving to a new model shows up as "price unknown" instead of
 // being silently billed at the old model's rate.
 
+// When the table below was last compared with Google's pricing page.
+const PRICES_CHECKED_ON = '2026-12-15';
+
 const PRICE_TABLE = Object.freeze([
   {
+    name: 'Gemini 3.1 Pro',
     model: /^gemini-3\.1-pro/,
     periods: [
       {
@@ -23,6 +27,7 @@ const PRICE_TABLE = Object.freeze([
     ],
   },
   {
+    name: 'Gemini 3.8 Flash',
     model: /^gemini-3\.8-flash/,
     periods: [
       { until: '2026-12-31', tiers: [{ maxPromptTokens: Infinity, input: 0.75, output: 3.75 }] }, // introductory
@@ -30,6 +35,7 @@ const PRICE_TABLE = Object.freeze([
     ],
   },
   {
+    name: 'Gemini 3.5 Flash-Lite',
     model: /^gemini-3\.5-flash-lite/,
     periods: [{ tiers: [{ maxPromptTokens: Infinity, input: 0.3, output: 2.5 }] }],
   },
@@ -64,4 +70,34 @@ function priceCall({ model, inputTokens = 0, outputTokens = 0, thinkingTokens = 
   return { usd, priced: true };
 }
 
-module.exports = { priceCall, usdToInrRate, DEFAULT_USD_INR, PRICE_TABLE };
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * The price table in plain JSON for the admin page, with any price change
+ * due within `warnDays` days (a period ending soon).
+ */
+function priceSheet({ now = new Date(), warnDays = 14 } = {}) {
+  const today = now.toISOString().slice(0, 10);
+  const models = PRICE_TABLE.map((e) => ({
+    name: e.name,
+    pattern: e.model.source,
+    periods: e.periods.map((p) => ({
+      until: p.until || null,
+      current: periodFor(e, now.toISOString()) === p,
+      tiers: p.tiers.map((t) => ({ ...t, maxPromptTokens: Number.isFinite(t.maxPromptTokens) ? t.maxPromptTokens : null })),
+    })),
+  }));
+  const upcomingChanges = PRICE_TABLE.flatMap((e) => {
+    const current = periodFor(e, now.toISOString());
+    if (!current?.until) return [];
+    const daysLeft = Math.ceil((Date.parse(`${current.until}T23:59:59Z`) - now.getTime()) / DAY_MS);
+    const next = e.periods[e.periods.indexOf(current) + 1];
+    return daysLeft <= warnDays && next
+      ? [{ name: e.name, until: current.until, daysLeft, from: current.tiers[0], to: next.tiers[0] }]
+      : [];
+  });
+  const daysSinceChecked = Math.floor((Date.parse(today) - Date.parse(PRICES_CHECKED_ON)) / DAY_MS);
+  return { checkedOn: PRICES_CHECKED_ON, daysSinceChecked, stale: daysSinceChecked > 31, models, upcomingChanges };
+}
+
+module.exports = { priceCall, priceSheet, usdToInrRate, DEFAULT_USD_INR, PRICE_TABLE, PRICES_CHECKED_ON };

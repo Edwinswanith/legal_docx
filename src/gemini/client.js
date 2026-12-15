@@ -3,10 +3,11 @@ const { GoogleGenAI, createUserContent, createPartFromUri } = require('@google/g
 const { getClassificationSchema, getExtractionSchema, registryCatalogForPrompt } = require('../registry/build-schema');
 const { usageEntry } = require('../usage/meter');
 
-// `-latest` aliases instead of a pinned dated model: this project's whole
-// premise is that it shouldn't need code changes as things move underneath it.
-const CLASSIFY_MODEL = process.env.GEMINI_CLASSIFY_MODEL || 'gemini-flash-latest';
-const EXTRACT_MODEL = process.env.GEMINI_EXTRACT_MODEL || 'gemini-pro-latest';
+// Pinned model ids and why: see ./models.js.
+const { modelFor } = require('./models');
+
+const CLASSIFY_MODEL = modelFor('classify');
+const EXTRACT_MODEL = modelFor('extract');
 
 // A single-slot server has exactly one job running at a time — a network
 // call that stalls with no timeout hangs that job (and blocks every future

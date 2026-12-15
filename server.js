@@ -25,9 +25,13 @@ const { createTimings, countPdfPages } = require('./src/pipeline/timings');
 const { DOC_TYPES } = require('./src/registry/doc-types');
 const { createUserStore } = require('./src/auth/user-store');
 const { createAuth, ensureBootstrapAdmin } = require('./src/auth/routes');
-const { usdToInrRate } = require('./src/usage/pricing');
+const { usdToInrRate, priceSheet } = require('./src/usage/pricing');
+const { createCostEstimator } = require('./src/usage/estimate');
+const { modelFor } = require('./src/gemini/models');
+const { CONSENSUS_RUNS, CONSENSUS_MODE } = require('./src/pipeline/ingest');
 const { createTranslationJobs } = require('./src/translate/jobs');
 const { createTranslationRoutes, publicJobs } = require('./src/translate/routes');
+const { createGlossaryStore, parseGlossaryText } = require('./src/translate/glossary');
 
 const PORT = process.env.PORT || 4174;
 const CURRENT_DIR = path.join(__dirname, 'output', 'current');
@@ -44,6 +48,26 @@ const run = createRunState({ timings: createTimings(TIMINGS_FILE), docTypeLabel,
 const translations = createTranslationJobs();
 let currentUploads = [];
 
+const glossaryStore = createGlossaryStore(path.join(__dirname, 'data', 'glossary.json'));
+const costEstimator = createCostEstimator({ filePath: path.join(__dirname, 'data', 'cost-factor.json') });
+const maxRunInr = () => {
+  const cap = Number(process.env.MAX_RUN_INR);
+  return Number.isFinite(cap) && cap > 0 ? cap : null;
+};
+// What the estimate assumes about how the pipeline is configured right now.
+const estimateConfig = () => ({
+  models: { classify: modelFor('classify'), extract: modelFor('extract') },
+  minReadings: CONSENSUS_MODE === 'always' ? CONSENSUS_RUNS : 1,
+  maxReadings: CONSENSUS_RUNS,
+  usdToInr: usdToInrRate(),
+});
+const budgetStop = () => {
+  const cap = maxRunInr();
+  if (!cap) return null;
+  const spent = run.get().usage.inr;
+  return spent >= cap ? `the run's budget of ₹${cap} was reached (₹${spent.toFixed(2)} spent)` : null;
+};
+
 // Wipe everything from the previous run before starting a new one — the
 // overwrite semantics the tool is built around, not just "write on top of".
 function clearCurrentDir() {
@@ -51,15 +75,17 @@ function clearCurrentDir() {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-async function runPipeline(entries, logger = console) {
+async function runPipeline(entries, logger = console, predictedInr = null) {
   try {
     const { matters, unclassified } = await processBatch(entries, {
+      shouldStop: budgetStop,
       outputDir: CURRENT_DIR,
       onProgress: (label, stage, extra) => run.fileEvent(label, stage, extra),
       onUsage: (entry) => run.addUsage(entry),
       onPhase: (name) => run.phase(name),
     });
     run.finish(matters, unclassified);
+    if (predictedInr) costEstimator.record(run.get().usage.inr, predictedInr);
   } catch (err) {
     logger.error('[pipeline]', err);
     run.fail('Something went wrong while preparing the report. Please try again.');
@@ -144,8 +170,29 @@ function createApp({ store, secret, secure = false, logger = console }) {
       return res.status(500).json({ error: 'Could not save the uploaded files.' });
     }
 
-    runPipeline(entries, logger); // fire and forget — client polls /api/status
+    const predicted = costEstimator.estimate(run.get().files.map((f) => ({ pages: f.pages })), estimateConfig()).inrLikely;
+    runPipeline(entries, logger, predicted); // fire and forget — client polls /api/status
     return res.json({ ok: true });
+  });
+
+  app.get('/api/admin/pricing', auth.requireAdmin, (_req, res) => {
+    res.json({
+      ...priceSheet(),
+      modelsInUse: { classify: modelFor('classify'), extract: modelFor('extract'), translate: modelFor('translate') },
+      consensus: { mode: CONSENSUS_MODE, runs: CONSENSUS_RUNS },
+      usdToInr: usdToInrRate(),
+      maxRunInr: maxRunInr(),
+    });
+  });
+
+  // Cost before processing: the page counts and sizes of the chosen files.
+  app.post('/api/estimate', auth.requireUser, express.json({ limit: '10kb' }), (req, res) => {
+    const files = req.body?.files;
+    const valid = Array.isArray(files) && files.length > 0 && files.length <= 20 && files.every((f) =>
+      f && (f.pages === null || f.pages === undefined || (Number.isInteger(f.pages) && f.pages > 0 && f.pages < 5000))
+      && Number.isFinite(f.size) && f.size >= 0);
+    if (!valid) return res.status(400).json({ error: 'Send up to 20 files with their page counts and sizes.' });
+    return res.json({ ...costEstimator.estimate(files, estimateConfig()), maxRunInr: maxRunInr() });
   });
 
   app.get('/api/status', auth.requireUser, (_req, res) => {
@@ -159,7 +206,22 @@ function createApp({ store, secret, secure = false, logger = console }) {
     outputDir: path.join(CURRENT_DIR, 'translations'),
     requireUser: auth.requireUser,
     logger,
+    budgetStop,
+    glossary: () => glossaryStore.list(),
   }));
+
+  // The legal-term glossary every translation uses: "English = Tamil" lines.
+  app.get('/api/admin/glossary', auth.requireAdmin, (_req, res) => {
+    res.json({ terms: glossaryStore.list() });
+  });
+  app.put('/api/admin/glossary', auth.requireAdmin, express.json({ limit: '64kb' }), (req, res) => {
+    if (typeof req.body?.text !== 'string') return res.status(400).json({ error: 'Send the glossary as text.' });
+    try {
+      return res.json({ terms: glossaryStore.save(parseGlossaryText(req.body.text)) });
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  });
 
   app.get('/review', auth.requireUser, (_req, res) => {
     const reviewPath = path.join(CURRENT_DIR, 'matter-review.html');

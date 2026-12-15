@@ -120,7 +120,7 @@ Cluster B: ${JSON.stringify({ names: b.namesSeen, mentions: b.mentions })}
 
 Consider spelling variants, transliteration differences, and whether roles/relations are consistent with being the same person.`;
     const response = await ai.models.generateContent({
-      model: process.env.GEMINI_CLASSIFY_MODEL || 'gemini-flash-latest',
+      model: require('../gemini/models').modelFor('classify'),
       contents: prompt,
       config: {
         responseMimeType: 'application/json',
