@@ -11,7 +11,7 @@
 // Styles and scripts come from public/assets and are inlined, so the file
 // also works when opened straight from disk after a CLI run.
 
-const { maskAadhaar } = require('../privacy/aadhaar');
+const { maskAadhaar, maskAadhaarInText } = require('../privacy/aadhaar');
 const fs = require('fs');
 const path = require('path');
 
@@ -67,14 +67,15 @@ const reviewWarnings = (doc) => doc.warnings.filter((w) => !/differed between in
 
 const fileName = (doc) => String(doc.sourceFile).split(/[\\/]/).pop();
 
-// Opens the uploaded scan at the cited page (served by server.js /files/:name)
+// Opens the uploaded scan at the cited page. Relative, so a review served at
+// /runs/<id>/review opens /runs/<id>/files/<name> (src/runs/routes.js)
 // in the side panel. Falls back to plain text for CLI runs, where there is no
 // server to link to.
 function pageLink(doc, page) {
   const label = `p. ${esc(page ?? '?')}`;
   const n = Number.parseInt(page, 10);
   if (!doc.sourceFile || !Number.isInteger(n)) return label;
-  const href = `/files/${encodeURIComponent(fileName(doc))}#page=${n}`;
+  const href = `files/${encodeURIComponent(fileName(doc))}#page=${n}`;
   return `<a class="pagelink" href="${esc(href)}" data-scan="${esc(`${doc.label} — page ${n}`)}" target="_blank" rel="noopener">${label}</a>`;
 }
 
@@ -82,7 +83,7 @@ function pageLink(doc, page) {
 // the scan itself rather than pointing at a page 1 that may be wrong.
 function scanLink(doc, text = 'Open scan') {
   if (!doc.sourceFile) return '<span class="muted">—</span>';
-  const href = `/files/${encodeURIComponent(fileName(doc))}`;
+  const href = `files/${encodeURIComponent(fileName(doc))}`;
   return `<a class="pagelink" href="${esc(href)}" data-scan="${esc(doc.label)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 }
 
@@ -334,7 +335,13 @@ function matterSection(matter, idx) {
 const THEME_ICON = `<svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>`;
 
-function generateReviewHtml({ matters, unclassified }) {
+function generateReviewHtml(input) {
+  // Field values are masked where they're drawn; this catches the rest
+  // (citation quotes, notes, disagreement values).
+  return maskAadhaarInText(renderReviewHtml(input));
+}
+
+function renderReviewHtml({ matters, unclassified }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -353,6 +360,7 @@ ${asset('review.css')}
   <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">TS</span><span class="brand-name">Title Scrutiny</span></a>
   <nav class="topnav" aria-label="Main">
     <a href="/">New review</a>
+    <a href="/history">History</a>
     <a href="/admin" class="hidden" data-admin-only>Users</a>
   </nav>
   <div class="topbar-end">

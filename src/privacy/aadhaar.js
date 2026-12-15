@@ -37,10 +37,19 @@ function maskAadhaar(raw) {
 // 12 digits, optionally grouped 4-4-4 by spaces or hyphens, not part of a longer number.
 const AADHAAR_IN_TEXT = /(?<![\d])([2-9]\d{3})[ -]?(\d{4})[ -]?(\d{4})(?![\d])/g;
 
-/** Mask every checksum-valid Aadhaar number inside free text (e.g. a translation). */
+// "Aadhaar", "UID" or Tamil "ஆதார்" shortly before a number marks it as one,
+// even if a misread digit breaks the checksum.
+const AADHAAR_LABEL = /(aadhaar|aadhar|adhaar|uid|ஆதார்)[^\d]{0,25}$/i;
+
+/**
+ * Mask Aadhaar numbers inside free text (quotes, notes, translations, whole
+ * pages): every checksum-valid 12-digit number, plus any 12-digit number
+ * written right after an Aadhaar label.
+ */
 function maskAadhaarInText(text) {
-  return String(text ?? '').replace(AADHAAR_IN_TEXT, (match, a, b, c) =>
-    (aadhaarChecksumOk(a + b + c) ? `XXXX XXXX ${c}` : match));
+  const s = String(text ?? '');
+  return s.replace(AADHAAR_IN_TEXT, (match, a, b, c, offset) =>
+    (aadhaarChecksumOk(a + b + c) || AADHAAR_LABEL.test(s.slice(Math.max(0, offset - 40), offset)) ? `XXXX XXXX ${c}` : match));
 }
 
 module.exports = { aadhaarChecksumOk, maskAadhaar, maskAadhaarInText };

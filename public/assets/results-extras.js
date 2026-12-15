@@ -41,7 +41,7 @@
     return (state.translations || []).find((j) => j.label === label && j.direction === direction);
   }
 
-  function jobStatusHtml(job) {
+  function jobStatusHtml(job, runId) {
     if (!job) return '';
     if (job.status === 'running') {
       const part = job.chunksTotal ? ` (${job.chunksDone} of ${job.chunksTotal} parts)` : '';
@@ -49,15 +49,18 @@
     }
     if (job.status === 'error') return `<span class="badge badge-danger">${esc(job.error)}</span>`;
     const missing = job.missingPages?.length ? ` <span class="badge badge-warn">Pages ${esc(job.missingPages.join(', '))} not translated</span>` : '';
-    return `<a class="btn btn-sm" href="/translations/${encodeURIComponent(job.key)}.docx">Download ${esc(job.directionLabel)} (.docx)</a>${missing}`;
+    return `<a class="btn btn-sm" href="/runs/${encodeURIComponent(runId)}/translations/${encodeURIComponent(job.key)}.docx">Download ${esc(job.directionLabel)} (.docx)</a>${missing}`;
   }
 
   function translateHtml(state) {
     const files = (state.files || []).filter((f) => f.stage === 'done');
     if (!files.length) return '';
+    if (state.uploadsDeletedAt) {
+      return `<div class="panel"><h3 class="panel-title">Translate documents</h3><p class="panel-sub">The scans for this run were deleted on ${esc(new Date(state.uploadsDeletedAt).toLocaleDateString())} under the retention policy, so they can no longer be translated. Earlier translations can still be downloaded:</p><div class="translate-status">${(state.translations || []).filter((j) => j.status === 'done').map((j) => jobStatusHtml(j, state.id)).join(' ') || '<span class="muted small">None.</span>'}</div></div>`;
+    }
     const busy = (state.translations || []).some((j) => j.status === 'running');
     const rows = files.map((f, i) => {
-      const jobs = DIRECTIONS.map((d) => jobStatusHtml(jobFor(state, f.label, d.id))).filter(Boolean).join(' ');
+      const jobs = DIRECTIONS.map((d) => jobStatusHtml(jobFor(state, f.label, d.id), state.id)).filter(Boolean).join(' ');
       return `
         <li class="translate-row">
           <div class="translate-doc"><b>${esc(f.label)}</b><span class="muted small">${esc(f.documentTypeLabel || '')}${f.pages ? ` · ${f.pages} pages` : ''}</span></div>
@@ -94,7 +97,7 @@
         btn.disabled = true;
         errorEl.textContent = '';
         try {
-          const res = await apiFetch('/api/translate', {
+          const res = await apiFetch(`/api/runs/${encodeURIComponent(state.id)}/translate`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ label: files[i].label, direction }),

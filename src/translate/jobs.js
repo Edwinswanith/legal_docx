@@ -20,6 +20,13 @@ function createTranslationJobs({ now = () => new Date() } = {}) {
       jobs = [];
     },
 
+    // Saved jobs after a restart; one that was mid-translation can't resume.
+    restore(saved = []) {
+      jobs = structuredClone(saved).map((j) => (j.status === 'running'
+        ? { ...j, status: 'error', finishedAt: iso(), error: 'Interrupted by a server restart. Please translate again.' }
+        : j));
+    },
+
     start({ label, direction, startedBy }) {
       const id = jobId(label, direction);
       const job = {

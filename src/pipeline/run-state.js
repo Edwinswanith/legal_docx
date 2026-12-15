@@ -38,12 +38,29 @@ function createRunState({ timings, docTypeLabel = (id) => id, now = () => new Da
     addUsage(entry) {
       usage = [...usage, entry];
     },
+
+    usageEntries: () => structuredClone(usage),
+
+    // Bring back a saved run (after a restart): its last snapshot and the
+    // usage entries behind its cost, so later translations add to the total.
+    restore(snapshot, entries = []) {
+      const { usage: _summary, now: _now, translations: _t, ...rest } = structuredClone(snapshot);
+      state = rest;
+      usage = structuredClone(entries);
+    },
+
+    // A queued run starts properly here: the clock restarts and the documents
+    // become "running".
+    begin() {
+      state = { ...state, status: 'running', phase: 'documents', startedAt: iso() };
+    },
     isRunning: () => state.status === 'running',
 
-    start(files, startedBy) {
+    // `queued: true` registers the documents but waits for begin().
+    start(files, startedBy, { queued = false } = {}) {
       usage = [];
       state = {
-        status: 'running',
+        status: queued ? 'queued' : 'running',
         phase: 'documents',
         startedAt: iso(),
         startedBy,

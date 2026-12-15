@@ -32,6 +32,12 @@ services:
       # Optional: stop a run once its Gemini cost passes this many rupees.
       - key: MAX_RUN_INR
         sync: false
+      # Runs processed at the same time (default 2); the rest wait in a queue.
+      - key: MAX_CONCURRENT_RUNS
+        value: "2"
+      # Days after a run finishes before its source scans (Aadhaar/PAN) are deleted.
+      - key: RETENTION_DAYS
+        value: "30"
     # Free-tier disk is ephemeral (wiped on every restart/redeploy) — that's
     # deliberate here: output/current/ is meant to hold only the most recent
     # upload and its generated report, never a history. No persistent disk

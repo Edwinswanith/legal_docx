@@ -119,7 +119,7 @@ test('jobs move from running to done or error, one entry per document and direct
 
 // ---- HTTP ---------------------------------------------------------------------
 
-function harness({ runStatus = 'done', fileStage = 'done', translate } = {}) {
+function harness({ runStatus = 'done', fileStage = 'done', translate, scanExists = true } = {}) {
   const usage = [];
   const run = {
     get: () => ({ status: runStatus, files: [{ label: 'deed', stage: fileStage, pages: 3 }] }),
@@ -127,19 +127,22 @@ function harness({ runStatus = 'done', fileStage = 'done', translate } = {}) {
   };
   const jobs = createTranslationJobs();
   const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tr-out-'));
+  const scan = path.join(outputDir, 'deed.pdf');
+  if (scanExists) fs.writeFileSync(scan, '%PDF');
+  let changes = 0;
   const app = express();
   app.use(createTranslationRoutes({
-    run,
-    jobs,
-    uploads: () => [{ label: 'deed', file: '/nowhere/deed.pdf' }],
-    outputDir,
     requireUser: (req, _res, next) => { req.user = { username: 'tester' }; next(); },
     logger: { error() {} },
     prepareFile: async () => ({ ai: fakeAi(), file }),
     translate,
+    // Only run "r1" exists (and is visible to this user).
+    resolveRun: async (req) => (req.params.id === 'r1'
+      ? { run, jobs, uploads: [{ label: 'deed', file: scan }], outputDir, onChange: () => { changes += 1; } }
+      : null),
   }));
   app.get('/jobs', (_req, res) => res.json(publicJobs(jobs)));
-  return { app, jobs, usage };
+  return { app, jobs, usage, changes: () => changes };
 }
 
 async function withServer(app, fn) {
@@ -152,7 +155,7 @@ async function withServer(app, fn) {
   }
 }
 
-const post = (base, body) => fetch(`${base}/api/translate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const post = (base, body, runId = 'r1') => fetch(`${base}/api/runs/${runId}/translate`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 async function waitFor(fn, ms = 2000) {
   const start = Date.now();
@@ -163,7 +166,7 @@ async function waitFor(fn, ms = 2000) {
 }
 
 test('a finished document translates in the background and downloads as .docx', async () => {
-  const { app, jobs, usage } = harness();
+  const { app, jobs, usage, changes } = harness();
   await withServer(app, async (base) => {
     const res = await post(base, { label: 'deed', direction: 'ta-en' });
     assert.strictEqual(res.status, 202);
@@ -174,7 +177,9 @@ test('a finished document translates in the background and downloads as .docx', 
     const listed = await (await fetch(`${base}/jobs`)).json();
     assert.strictEqual(listed[0].key, id);
     assert.strictEqual(listed[0].fileName, undefined);
-    const dl = await fetch(`${base}/translations/${id}.docx`);
+    assert.ok(changes() >= 2); // saved when started and when finished
+    assert.strictEqual((await fetch(`${base}/runs/other/translations/${id}.docx`)).status, 404);
+    const dl = await fetch(`${base}/runs/r1/translations/${id}.docx`);
     assert.strictEqual(dl.status, 200);
     assert.match(dl.headers.get('content-disposition'), /Translation/);
   });
@@ -184,8 +189,12 @@ test('bad input, unfinished runs, failed documents and busy slots are refused', 
   await withServer(harness().app, async (base) => {
     assert.strictEqual((await post(base, { label: 'deed', direction: 'en-fr' })).status, 400);
     assert.strictEqual((await post(base, { label: 'other', direction: 'ta-en' })).status, 404);
-    assert.strictEqual((await fetch(`${base}/translations/..%2F..%2Fsecret.docx`)).status, 400);
-    assert.strictEqual((await fetch(`${base}/translations/0123456789abcdef.docx`)).status, 404);
+    assert.strictEqual((await post(base, { label: 'deed', direction: 'ta-en' }, 'someone-elses-run')).status, 404);
+    assert.strictEqual((await fetch(`${base}/runs/r1/translations/..%2F..%2Fsecret.docx`)).status, 400);
+    assert.strictEqual((await fetch(`${base}/runs/r1/translations/0123456789abcdef.docx`)).status, 404);
+  });
+  await withServer(harness({ scanExists: false }).app, async (base) => {
+    assert.strictEqual((await post(base, { label: 'deed', direction: 'ta-en' })).status, 410); // deleted by retention
   });
   await withServer(harness({ runStatus: 'running' }).app, async (base) => {
     assert.strictEqual((await post(base, { label: 'deed', direction: 'ta-en' })).status, 409);

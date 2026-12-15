@@ -13,6 +13,7 @@
   <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">TS</span><span class="brand-name">Title Scrutiny</span></a>
   <nav class="topnav" aria-label="Main">
     <a href="/" aria-current="page">New review</a>
+    <a href="/history">History</a>
     <a href="/admin" class="hidden" data-admin-only>Users</a>
   </nav>
   <div class="topbar-end">
@@ -108,6 +109,10 @@ const errorBox = document.getElementById('errorBox');
 
 let selectedFiles = [];
 let pollTimer = null;
+// The run this page is showing: from ?run=<id> (history links), the upload
+// just made, or the user's latest run.
+let currentRunId = new URLSearchParams(location.search).get('run');
+const runUrl = () => (currentRunId ? `/api/runs/${encodeURIComponent(currentRunId)}` : '/api/status');
 
 function fmtSize(bytes) {
   if (bytes < 1024) return bytes + ' B';
@@ -273,6 +278,18 @@ function tick() {
   progressCard.classList.toggle('is-done', state.status === 'done');
   progressCard.classList.toggle('is-error', state.status === 'error');
 
+  if (state.status === 'queued') {
+    setBar(0);
+    titleEl.textContent = 'Waiting to start';
+    subEl.textContent = state.queuePosition
+      ? `Other runs are being processed — yours is number ${state.queuePosition} in the queue.`
+      : 'Starting shortly.';
+    document.getElementById('progressEta').textContent = '';
+    patienceEl.classList.add('hidden');
+    renderFiles(state, nowMs);
+    return;
+  }
+
   if (state.status === 'done') {
     setBar(100);
     const failed = files.filter((f) => f.stage === 'error').length;
@@ -341,8 +358,8 @@ function renderResults(state) {
         <div><dt>Encumbrances</dt><dd>${m.encumbrances}</dd></div>
       </dl>
       <div class="btn-row">
-        <a class="btn btn-primary" href="/review" target="_blank" rel="noopener">Open review</a>
-        <a class="btn" href="/reports/${encodeURIComponent(m.matterId)}.docx">Download report (.docx)</a>
+        <a class="btn btn-primary" href="/runs/${encodeURIComponent(state.id)}/review" target="_blank" rel="noopener">Open review</a>
+        <a class="btn" href="/runs/${encodeURIComponent(state.id)}/reports/${encodeURIComponent(m.matterId)}.docx">Download report (.docx)</a>
       </div>`;
     matterCards.appendChild(card);
   });
@@ -370,7 +387,7 @@ function renderExtras(state) {
 }
 async function refreshExtras() {
   try {
-    const state = await (await apiFetch('/api/status')).json();
+    const state = await (await apiFetch(runUrl())).json();
     if (state.status === 'done') renderExtras(state);
   } catch {
     // next poll retries
@@ -400,7 +417,7 @@ function applyState(state) {
 
 async function poll() {
   try {
-    const res = await apiFetch('/api/status');
+    const res = await apiFetch(runUrl());
     applyState(await res.json());
   } catch {
     // transient network blip or a sleeping server waking up — the next poll retries
@@ -435,11 +452,11 @@ runBtn.addEventListener('click', async () => {
   const formData = new FormData();
   selectedFiles.forEach((f) => formData.append('files', f));
   try {
-    const res = await apiFetch('/api/run', { method: 'POST', body: formData });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error || `Upload failed (${res.status})`);
-    }
+    const res = await apiFetch('/api/runs', { method: 'POST', body: formData });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `Upload failed (${res.status})`);
+    currentRunId = body.id;
+    history.replaceState(null, '', `/?run=${encodeURIComponent(body.id)}`);
     selectedFiles = [];
     renderFileList();
     startTracking();
@@ -453,8 +470,9 @@ runBtn.addEventListener('click', async () => {
 
 // Pick up where we left off: a run keeps going on the server even if this
 // page is refreshed or closed, so show it (or its result) on load.
-apiFetch('/api/status').then((r) => r.json()).then((state) => {
-  if (state.status === 'running') {
+apiFetch(runUrl()).then((r) => r.json()).then((state) => {
+  if (state.id) currentRunId = state.id;
+  if (state.status === 'running' || state.status === 'queued') {
     lastState = state;
     startTracking();
   } else if (state.status === 'done' || state.status === 'error') {

@@ -6,7 +6,7 @@
 // this is a legal deliverable, so the system states facts and flags gaps;
 // it never asserts the opinion itself. Every section says so.
 
-const { maskAadhaar } = require('../privacy/aadhaar');
+const { maskAadhaar, maskAadhaarInText } = require('../privacy/aadhaar');
 const DRAFT_NOTE =
   'SYSTEM-GENERATED DRAFT — assembled from the uploaded documents\' extracted data. An advocate must verify every figure against the original documents before this is issued.';
 
@@ -178,7 +178,20 @@ function conclusion(matter) {
   ];
 }
 
+// Every string in the report goes through the Aadhaar text mask, so numbers
+// quoted from a deed (findings, notes) never appear in full.
+const maskStrings = (value) => {
+  if (typeof value === 'string') return maskAadhaarInText(value);
+  if (Array.isArray(value)) return value.map(maskStrings);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, maskStrings(v)]));
+  return value;
+};
+
 function buildReportData(matter) {
+  return maskStrings(buildUnmaskedReportData(matter));
+}
+
+function buildUnmaskedReportData(matter) {
   const conveyance = mostRecentUploadedConveyance(matter);
   const vendors = conveyance ? joinNames(partiesByRole(conveyance, ['VENDOR', 'SETTLOR', 'DONOR']).map((p) => p.fullName)) : null;
   const principal = currentPrincipal(matter);

@@ -9,8 +9,9 @@ output/MATTER-*.json
 output/Legal-Scrutiny-Report-MATTER-*.docx
 output/matter-review.html
 
-# The web UI's single-slot working directory — ephemeral by design, never
-# meant to be committed or to survive a redeploy.
+# The web UI's per-run folders (scans, reports, translations) — real client
+# documents, never committed. output/current/ is the old single-slot folder.
+output/runs/
 output/current/
 
 # Accuracy-harness raw runs contain extracted PAN/Aadhaar from real deeds

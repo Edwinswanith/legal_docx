@@ -62,7 +62,7 @@ test('the page escapes extracted text and links cited pages to the scan panel', 
   assert.ok(html.startsWith('<!doctype html>'));
   assert.ok(html.includes('Gift &lt;Deed&gt;'));
   assert.ok(!html.includes('Gift <Deed>'));
-  assert.ok(html.includes('href="/files/gift%20deed.pdf#page=3" data-scan='));
+  assert.ok(html.includes('href="files/gift%20deed.pdf#page=3" data-scan='));
   assert.ok(html.includes('+ 2 more'), 'long name lists collapse');
   assert.ok(html.includes('--accent:'), 'shared styles are inlined');
 });

@@ -27,3 +27,9 @@ test('only checksum-valid numbers are masked inside free text', () => {
   assert.match(masked, /123456789012/); // not a valid Aadhaar -> untouched
   assert.match(masked, /5311\/2011/);
 });
+
+test('a 12-digit number right after an Aadhaar label is masked even if its checksum fails', () => {
+  assert.strictEqual(maskAadhaarInText('AADHAAR NO.764064004451)'), 'AADHAAR NO.XXXX XXXX 4451)');
+  assert.strictEqual(maskAadhaarInText('ஆதார் எண்: 2341 2341 2345'), 'ஆதார் எண்: XXXX XXXX 2345');
+  assert.strictEqual(maskAadhaarInText('Document No. 234123412345 of 2011'), 'Document No. 234123412345 of 2011');
+});
