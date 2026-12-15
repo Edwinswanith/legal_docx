@@ -248,3 +248,63 @@ test('Tamil report: made once per report version, with bilingual headings, cache
     server.close();
   }
 });
+
+// ---- Firm profile on the report ----------------------------------------------------
+
+test('the firm profile is admin-only and becomes the letterhead of every download', async () => {
+  const { createBrandingStore } = require('../src/branding/store');
+  const users = await new FileUserStore(path.join(tmp('us-'), 'users.json')).init();
+  await users.create({ username: 'priya', passwordHash: await hashPassword('priya-password'), role: 'admin' });
+  await users.create({ username: 'ravi', passwordHash: await hashPassword('ravi-password'), role: 'user' });
+  const manager = createRunManager({
+    store: await new FileRunStore(tmp('rs-')).init(), rootDir: tmp('runs-'), timings: createTimings(null), docTypeLabel: () => 'Sale Deed', usdToInr: 95, processBatch: fakeBatch, logger: quiet,
+  });
+  const branding = await createBrandingStore({ filePath: path.join(tmp('brand-'), 'branding.json') });
+  const server = createApp({ store: users, secret: 'x'.repeat(40), logger: quiet, manager, branding }).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const login = async (u, p) => (await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ username: u, password: p }) })).headers.get('set-cookie').split(';')[0];
+    const admin = await login('priya', 'priya-password');
+    const user = await login('ravi', 'ravi-password');
+    const call = async (method, url, body, cookie = admin) => {
+      const res = await fetch(`${base}${url}`, { method, headers: { cookie, 'X-Requested-With': 'fetch', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    };
+    const form = new FormData();
+    form.append('files', new Blob(['%PDF-1.4 <</Type /Page>>']), 'deed.pdf');
+    const { id } = await (await fetch(`${base}/api/runs`, { method: 'POST', headers: { cookie: admin, 'X-Requested-With': 'fetch' }, body: form })).json();
+    for (let i = 0; i < 200 && (await call('GET', `/api/runs/${id}`)).body.status !== 'done'; i += 1) await new Promise((r) => setTimeout(r, 10));
+
+    // Everyone sees the profile; only admins change it.
+    assert.strictEqual((await call('GET', '/api/branding', null, user)).body.companyName, 'Bizzzup');
+    assert.strictEqual((await call('PUT', '/api/admin/branding', { companyName: 'Hacked' }, user)).status, 403);
+    assert.strictEqual((await fetch(`${base}/profile`, { headers: { cookie: user }, redirect: 'manual' })).status, 403);
+    assert.strictEqual((await call('PUT', '/api/admin/branding', { companyName: 'Lex', logo: 'data:image/png;base64,PHN2Zz4=' })).status, 400);
+
+    const logo = fs.readFileSync(path.join(__dirname, '..', 'public', 'assets', 'brand', 'bizzzup-logo.png'));
+    const saved = await call('PUT', '/api/admin/branding', { companyName: 'Lex Partners LLP', logo: `data:image/png;base64,${logo.toString('base64')}` });
+    assert.strictEqual(saved.status, 200);
+    assert.strictEqual(saved.body.logo, 'custom');
+    const img = await fetch(`${base}${saved.body.logoUrl}`, { headers: { cookie: user } });
+    assert.strictEqual(img.headers.get('content-type'), 'image/png');
+    assert.strictEqual(img.headers.get('x-content-type-options'), 'nosniff');
+
+    // The viewer, the Word file and the PDF all carry it — also for this earlier run.
+    assert.strictEqual((await call('GET', `/api/runs/${id}/reports/MATTER-1`)).body.branding.companyName, 'Lex Partners LLP');
+    const docx = await fetch(`${base}/runs/${id}/reports/MATTER-1.docx`, { headers: { cookie: admin } });
+    const zip = await JSZip.loadAsync(Buffer.from(await docx.arrayBuffer()));
+    const headerXml = await zip.file('word/header1.xml').async('string');
+    assert.match(headerXml, /Lex Partners LLP/);
+    assert.ok(Object.keys(zip.files).some((f) => f.startsWith('word/media/')), 'logo embedded');
+    const pdf = Buffer.from(await (await fetch(`${base}/runs/${id}/reports/MATTER-1.pdf`, { headers: { cookie: admin } })).arrayBuffer());
+    assert.strictEqual((pdf.toString('latin1').match(/\/Subtype \/Image/g) || []).length >= 1, true, 'logo embedded in the PDF');
+
+    // No logo: name only, nothing embedded.
+    await call('PUT', '/api/admin/branding', { companyName: 'Lex Partners LLP', logo: 'none' });
+    const plain = await JSZip.loadAsync(Buffer.from(await (await fetch(`${base}/runs/${id}/reports/MATTER-1.docx`, { headers: { cookie: admin } })).arrayBuffer()));
+    assert.ok(!Object.keys(plain.files).some((f) => f.startsWith('word/media/')));
+    assert.strictEqual((await fetch(`${base}/branding/logo`, { headers: { cookie: admin } })).status, 404);
+  } finally {
+    server.close();
+  }
+});

@@ -1,17 +1,17 @@
 // Tamil Legal Scrutiny Report, per matter of a finished run.
 //
 //   POST /api/runs/:id/reports/:matterId/tamil   make it (or reuse it), returns { url }
-//   GET  /runs/:id/reports/:matterId/tamil.docx  download it
 //
-// The file is named after a hash of the English report, so after a rebuild,
-// a correction or approval the old translation is simply not found and a new
-// one is made. One translation per run at a time.
+// Saves the translated report text; the Word and PDF downloads are built from
+// it on request (report/routes.js). The file is named after a hash of the
+// English report, so after a rebuild, a correction or approval the old
+// translation is simply not found and a new one is made. One translation per
+// run at a time.
 
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { createClient } = require('../gemini/client');
-const { generateReportFile } = require('../pipeline/generate-report');
 const { tamilReportData, translateTexts } = require('./report-translate');
 const { reportSource, MATTER_ID_RE } = require('../report/source');
 
@@ -28,7 +28,7 @@ function createReportTranslationRoutes({ manager, requireUser, visibleRun, budge
   // The matter's current English report data and where its Tamil files live.
   function locate(entry, matterId) {
     const source = reportSource(manager, entry, matterId);
-    return source && { english: source.english, file: `${source.tamilBase}.docx`, json: `${source.tamilBase}.json` };
+    return source && { english: source.english, json: `${source.tamilBase}.json` };
   }
 
   const urlOf = (entry, matterId) => `/runs/${entry.id}/reports/${encodeURIComponent(matterId)}/tamil.docx`;
@@ -42,7 +42,7 @@ function createReportTranslationRoutes({ manager, requireUser, visibleRun, budge
       if (entry.state.get().status !== 'done') return res.status(409).json({ error: 'The report is ready once processing has finished.' });
       const found = locate(entry, matterId);
       if (!found) return res.status(404).json({ error: 'Report not found.' });
-      if (fs.existsSync(found.file) && fs.existsSync(found.json)) return res.json({ ok: true, url: urlOf(entry, matterId), reused: true });
+      if (fs.existsSync(found.json)) return res.json({ ok: true, url: urlOf(entry, matterId), reused: true });
       if (busy.has(entry.id)) return res.status(409).json({ error: 'A Tamil report for this run is already being prepared — try again in a minute.' });
       const overBudget = budgetStopFor(entry)?.();
       if (overBudget) return res.status(409).json({ error: `Not translated: ${overBudget}.` });
@@ -53,9 +53,8 @@ function createReportTranslationRoutes({ manager, requireUser, visibleRun, budge
           glossary: glossary(),
           onUsage: (u) => entry.state.addUsage({ ...u, label: `${matterId} report (Tamil)` }),
         }));
-        fs.mkdirSync(path.dirname(found.file), { recursive: true });
-        await generateReportFile(tamil, found.file);
-        // The viewer and the PDF read the Tamil text from here.
+        // The viewer, the Word file and the PDF are all built from this.
+        fs.mkdirSync(path.dirname(found.json), { recursive: true });
         fs.writeFileSync(found.json, JSON.stringify(tamil));
       } finally {
         busy.delete(entry.id);
@@ -65,19 +64,6 @@ function createReportTranslationRoutes({ manager, requireUser, visibleRun, budge
     } catch (err) {
       logger.error('[report-translate]', err);
       return res.status(502).json({ error: 'The Tamil report could not be prepared. Please try again.' });
-    }
-  });
-
-  router.get('/runs/:id/reports/:matterId/tamil.docx', requireUser, async (req, res, next) => {
-    try {
-      const { matterId } = req.params;
-      if (!MATTER_ID_RE.test(matterId)) return res.status(400).send('Bad report id.');
-      const entry = await visibleRun(req);
-      const found = entry && locate(entry, matterId);
-      if (!found || !fs.existsSync(found.file)) return res.status(404).send('Tamil report not prepared yet.');
-      return res.download(found.file, `Legal-Scrutiny-Report-${matterId}-Tamil.docx`);
-    } catch (err) {
-      return next(err);
     }
   });
 

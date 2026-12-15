@@ -46,7 +46,13 @@
     const conclusion = r.conclusion.map((row, i) => `
       <tr><td class="rv-q">${i + 1}. ${esc(row.question)}</td><td class="rv-a">${esc(row.systemSuggested)}</td></tr>`).join('');
     $('paper').lang = data.lang === 'ta' ? 'ta' : 'en';
-    $('paper').innerHTML = `
+    const brand = data.branding;
+    const letterhead = brand ? `
+      <div class="rv-letterhead">
+        ${brand.logoUrl ? `<img src="${esc(brand.logoUrl)}" alt="${esc(brand.companyName)} logo">` : ''}
+        <span>${esc(brand.companyName)}</span>
+      </div>` : '';
+    $('paper').innerHTML = `${letterhead}
       <header class="rv-paper-head">
         <h1>${esc(L.title)}</h1>
         <p class="rv-sub">(${esc(r.subtitle)})</p>

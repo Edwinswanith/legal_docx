@@ -11,6 +11,7 @@ const path = require('path');
 const PDFDocument = require('pdfkit');
 const fontkit = require('fontkit');
 const { ENGLISH_LABELS } = require('./report-labels');
+const { fitInside } = require('../branding/image');
 
 const FONT_DIR = path.join(__dirname, '..', '..', 'node_modules', '@fontsource');
 const FAMILIES = [
@@ -50,8 +51,17 @@ function fontRuns(text) {
   return runs;
 }
 
-function createPdf() {
-  const doc = new PDFDocument({ size: 'A4', margins: { top: 60, bottom: 70, left: 60, right: 60 }, bufferPages: true, info: { Title: 'Legal Scrutiny Report' } });
+// With a letterhead the text starts lower, below it.
+const HEADER_TOP = 28;
+const HEADER_LOGO = { width: 130, height: 38 };
+
+function createPdf({ letterhead = false, author = null } = {}) {
+  const doc = new PDFDocument({
+    size: 'A4',
+    margins: { top: letterhead ? 96 : 60, bottom: 70, left: 60, right: 60 },
+    bufferPages: true,
+    info: { Title: 'Legal Scrutiny Report', ...(author ? { Author: author } : {}) },
+  });
   FAMILIES.forEach((f) => {
     doc.registerFont(`${f.name}-400`, fontPath(f, 400));
     doc.registerFont(`${f.name}-700`, fontPath(f, 700));
@@ -158,6 +168,29 @@ function coverTable(doc, rows) {
   doc.moveDown(0.8);
 }
 
+// The firm's letterhead at the top of every page: logo left, company name
+// right, a rule under both.
+function letterhead(doc, branding) {
+  const left = doc.page.margins.left;
+  const right = doc.page.width - doc.page.margins.right;
+  const logo = branding.logo && fitInside(branding.logo, HEADER_LOGO.width, HEADER_LOGO.height);
+  const range = doc.bufferedPageRange();
+  for (let i = 0; i < range.count; i += 1) {
+    doc.switchToPage(range.start + i);
+    if (logo) doc.image(branding.logo.buffer, left, HEADER_TOP + (HEADER_LOGO.height - logo.height) / 2, logo);
+    if (branding.companyName) {
+      const nameLeft = logo ? left + logo.width + 16 : left;
+      const savedTop = doc.page.margins.top;
+      doc.page.margins.top = 0;
+      doc.y = HEADER_TOP + HEADER_LOGO.height / 2 - 9;
+      write(doc, branding.companyName, { size: 12, bold: true, align: 'right', indent: nameLeft - left, width: right - nameLeft, gap: 0 });
+      doc.page.margins.top = savedTop;
+    }
+    const ruleY = HEADER_TOP + HEADER_LOGO.height + 10;
+    doc.moveTo(left, ruleY).lineTo(right, ruleY).lineWidth(0.6).strokeColor(RULE).stroke();
+  }
+}
+
 function footer(doc, note) {
   const range = doc.bufferedPageRange();
   for (let i = 0; i < range.count; i += 1) {
@@ -173,11 +206,13 @@ function footer(doc, note) {
 
 /**
  * @param {object} reportData from buildReportData (or the Tamil version, which carries its own labels)
+ * @param {{ branding?: { companyName: string, logo: object|null } }} [opts] the firm profile for the letterhead
  * @returns {Promise<Buffer>}
  */
-function generateReportPdf(reportData) {
+function generateReportPdf(reportData, { branding = null } = {}) {
   const L = { ...ENGLISH_LABELS, ...(reportData.labels || {}) };
-  const doc = createPdf();
+  const hasLetterhead = Boolean(branding && (branding.companyName || branding.logo));
+  const doc = createPdf({ letterhead: hasLetterhead, author: branding?.companyName || null });
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
   const done = new Promise((resolve, reject) => { doc.on('end', () => resolve(Buffer.concat(chunks))); doc.on('error', reject); });
@@ -225,6 +260,7 @@ function generateReportPdf(reportData) {
 
   // Footer in Latin only (it is drawn with the Latin font): reference and page number.
   footer(doc, `${reportData.referenceNo || ''}  ·  Legal Scrutiny Report${reportData.language === 'ta' ? ' (Tamil)' : ''}`);
+  if (hasLetterhead) letterhead(doc, branding);
   doc.end();
   return done;
 }

@@ -2,15 +2,20 @@
 //
 //   GET /runs/:id/reports/:matterId/view          the report viewer page
 //   GET /api/runs/:id/reports/:matterId?lang=     the report as the viewer shows it (en | ta)
+//   GET /runs/:id/reports/:matterId.docx          English Word file
 //   GET /runs/:id/reports/:matterId.pdf           English PDF
-//   GET /runs/:id/reports/:matterId/tamil.pdf     Tamil PDF (once the Tamil report is prepared)
+//   GET /runs/:id/reports/:matterId/tamil.docx    Tamil Word file (once the Tamil report is prepared)
+//   GET /runs/:id/reports/:matterId/tamil.pdf     Tamil PDF
 //
-// The Word downloads stay where they were (runs/routes.js, translate/report-routes.js).
-// Everything is built from the same report data, so screen, Word and PDF agree.
+// Every download is built when asked for, from the same report data as the
+// screen and with the firm's current letterhead (branding/store.js), so a new
+// logo or company name applies to old runs' reports too.
 
 const path = require('path');
 const express = require('express');
 const { generateReportPdf } = require('../pipeline/generate-pdf');
+const { generateReportBuffer } = require('../pipeline/generate-report');
+const { publicProfile } = require('../branding/routes');
 const { ENGLISH_LABELS } = require('../pipeline/report-labels');
 const { maskAadhaarInText } = require('../privacy/aadhaar');
 const { MOVES } = require('../review/routes');
@@ -34,9 +39,9 @@ function links(entry, matterId) {
 const flagView = (f) => ({ severity: f.severity, code: f.code, title: maskAadhaarInText(f.title), detail: maskAadhaarInText(f.detail) });
 
 /**
- * @param {{ manager: object, requireUser: Function, visibleRun: Function, logger?: Console }} deps
+ * @param {{ manager: object, requireUser: Function, visibleRun: Function, branding: { get: Function }, logger?: Console }} deps
  */
-function createReportRoutes({ manager, requireUser, visibleRun, logger = console }) {
+function createReportRoutes({ manager, requireUser, visibleRun, branding, logger = console }) {
   const router = express.Router();
 
   // The run and this matter's report, or an error response already sent.
@@ -79,6 +84,7 @@ function createReportRoutes({ manager, requireUser, visibleRun, logger = console
         allowedMoves: MOVES[status] || [],
         matters: (entry.state.get().matters || []).map((m) => m.matterId),
         tamilReady: Boolean(tamil),
+        branding: publicProfile(branding.get()),
         links: links(entry, req.params.matterId),
       });
     } catch (err) {
@@ -86,36 +92,34 @@ function createReportRoutes({ manager, requireUser, visibleRun, logger = console
     }
   });
 
-  async function sendPdf(res, data, fileName) {
-    const pdf = await generateReportPdf(data);
-    res.set('Content-Type', 'application/pdf');
-    res.set('Content-Disposition', `attachment; filename="${fileName}"`);
-    return res.send(pdf);
+  const FORMATS = {
+    pdf: { build: generateReportPdf, type: 'application/pdf' },
+    docx: { build: generateReportBuffer, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+  };
+
+  // One handler per format and language; matterId is checked by located().
+  function download(format, tamil) {
+    return async (req, res, next) => {
+      try {
+        const found = await located(req, res, { json: false });
+        if (!found) return undefined;
+        const data = tamil ? loadTamil(found.source) : found.source.english;
+        if (!data) return res.status(404).send('Tamil report not prepared yet — open the report and choose தமிழ் to prepare it.');
+        const file = await FORMATS[format].build(data, { branding: branding.get() });
+        res.set('Content-Type', FORMATS[format].type);
+        res.set('Content-Disposition', `attachment; filename="Legal-Scrutiny-Report-${req.params.matterId}${tamil ? '-Tamil' : ''}.${format}"`);
+        return res.send(file);
+      } catch (err) {
+        logger.error(`[report-${format}]`, err);
+        return next(err);
+      }
+    };
   }
 
-  router.get('/runs/:id/reports/:matterId.pdf', requireUser, async (req, res, next) => {
-    try {
-      const found = await located(req, res, { json: false });
-      if (!found) return undefined;
-      return sendPdf(res, found.source.english, `Legal-Scrutiny-Report-${req.params.matterId}.pdf`);
-    } catch (err) {
-      logger.error('[report-pdf]', err);
-      return next(err);
-    }
-  });
-
-  router.get('/runs/:id/reports/:matterId/tamil.pdf', requireUser, async (req, res, next) => {
-    try {
-      const found = await located(req, res, { json: false });
-      if (!found) return undefined;
-      const tamil = loadTamil(found.source);
-      if (!tamil) return res.status(404).send('Tamil report not prepared yet.');
-      return sendPdf(res, tamil, `Legal-Scrutiny-Report-${req.params.matterId}-Tamil.pdf`);
-    } catch (err) {
-      logger.error('[report-pdf]', err);
-      return next(err);
-    }
-  });
+  router.get('/runs/:id/reports/:matterId.docx', requireUser, download('docx', false));
+  router.get('/runs/:id/reports/:matterId.pdf', requireUser, download('pdf', false));
+  router.get('/runs/:id/reports/:matterId/tamil.docx', requireUser, download('docx', true));
+  router.get('/runs/:id/reports/:matterId/tamil.pdf', requireUser, download('pdf', true));
 
   return router;
 }

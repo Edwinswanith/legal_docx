@@ -331,3 +331,17 @@ input[type=file]{display:none;}
 .wb-scan-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;}
 .wb-scan iframe{flex:1;width:100%;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);}
 @media (max-width:900px){.wb-layout.has-scan{grid-template-columns:1fr;}.wb-scan{position:static;height:70vh;}}
+/* Firm profile page */
+.pf-preview{background:var(--surface-2);border-radius:var(--radius-sm);padding:20px;display:flex;justify-content:center;}
+.pf-sheet{background:#fff;color:#1f2328;width:100%;max-width:560px;padding:22px 28px 26px;box-shadow:var(--shadow);border-radius:4px;}
+.pf-letterhead{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;padding-bottom:10px;border-bottom:1px solid #bfbfbf;}
+.pf-letterhead img{max-width:130px;max-height:40px;object-fit:contain;}
+.pf-letterhead span{font-weight:600;font-size:15px;margin-left:auto;text-align:right;overflow-wrap:anywhere;}
+.pf-lines{display:grid;gap:8px;margin-top:16px;text-align:center;font-size:13px;}
+.pf-lines i{display:block;height:7px;border-radius:4px;background:#e5e7eb;}
+.pf-lines i.short{width:60%;}
+.pf-logo-choice{border:0;padding:0;margin:16px 0;display:grid;gap:8px;}
+.pf-logo-choice legend{font-weight:600;font-size:14px;margin-bottom:6px;}
+.pf-option{display:flex;gap:8px;align-items:flex-start;font-size:14px;cursor:pointer;}
+.pf-option input{margin-top:3px;}
+.pf-upload{padding-left:24px;}

@@ -8,7 +8,9 @@ const fs = require('fs');
 const {
   Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType,
   Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType, VerticalAlign,
+  Header, ImageRun,
 } = require('docx');
+const { fitInside } = require('../branding/image');
 
 const PAGE_WIDTH = 12240;
 const PAGE_HEIGHT = 15840;
@@ -132,7 +134,45 @@ function conclusionRow(number, question, systemSuggested) {
   });
 }
 
-function generateReportBuffer(reportData) {
+// The firm's letterhead on every page: logo, then company name, over a rule.
+// Logo fitted inside 170 × 50 px, keeping its shape.
+const NO_BORDER = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+function brandHeader(branding) {
+  if (!branding?.companyName && !branding?.logo) return null;
+  const logo = branding.logo && fitInside(branding.logo, 170, 50);
+  const cells = [];
+  if (logo) {
+    cells.push(new TableCell({
+      width: { size: 2800, type: WidthType.DXA },
+      verticalAlign: VerticalAlign.CENTER,
+      borders: { top: NO_BORDER, bottom: NO_BORDER, left: NO_BORDER, right: NO_BORDER },
+      children: [new Paragraph({ children: [new ImageRun({ type: branding.logo.type, data: branding.logo.buffer, transformation: logo })] })],
+    }));
+  }
+  cells.push(new TableCell({
+    width: { size: CONTENT_WIDTH - (logo ? 2800 : 0), type: WidthType.DXA },
+    verticalAlign: VerticalAlign.CENTER,
+    borders: { top: NO_BORDER, bottom: NO_BORDER, left: NO_BORDER, right: NO_BORDER },
+    children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: branding.companyName || '', bold: true, size: 26, font: FONT })] })],
+  }));
+  return new Header({
+    children: [
+      new Table({
+        width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+        columnWidths: logo ? [2800, CONTENT_WIDTH - 2800] : [CONTENT_WIDTH],
+        borders: { top: NO_BORDER, bottom: NO_BORDER, left: NO_BORDER, right: NO_BORDER, insideHorizontal: NO_BORDER, insideVertical: NO_BORDER },
+        rows: [new TableRow({ children: cells })],
+      }),
+      new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: RULE_COLOR, space: 1 } }, spacing: { after: 120 }, children: [] }),
+    ],
+  });
+}
+
+/**
+ * @param {object} reportData from buildReportData (or the Tamil version)
+ * @param {{ branding?: { companyName: string, logo: object|null } }} [opts] the firm profile for the header
+ */
+function generateReportBuffer(reportData, { branding = null } = {}) {
   const children = [];
   const L = { ...ENGLISH_LABELS, ...(reportData.labels || {}) };
 
@@ -204,6 +244,7 @@ function generateReportBuffer(reportData) {
   children.push(new Paragraph({ children: [new TextRun({ text: '[Place]', italics: true, color: GRAY })] }));
   children.push(new Paragraph({ children: [new TextRun({ text: '[Date]', italics: true, color: GRAY })] }));
 
+  const header = brandHeader(branding);
   const doc = new Document({
     styles: { default: { document: { run: { font: FONT, size: 22 } } } },
     sections: [
@@ -211,9 +252,11 @@ function generateReportBuffer(reportData) {
         properties: {
           page: {
             size: { width: PAGE_WIDTH, height: PAGE_HEIGHT },
-            margin: { top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN },
+            // A letterhead needs more room at the top of the page.
+            margin: { top: header ? 2000 : MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN, header: 600 },
           },
         },
+        ...(header ? { headers: { default: header } } : {}),
         children,
       },
     ],
@@ -222,8 +265,8 @@ function generateReportBuffer(reportData) {
   return Packer.toBuffer(doc);
 }
 
-async function generateReportFile(reportData, outPath) {
-  const buffer = await generateReportBuffer(reportData);
+async function generateReportFile(reportData, outPath, opts = {}) {
+  const buffer = await generateReportBuffer(reportData, opts);
   fs.writeFileSync(outPath, buffer);
   return outPath;
 }

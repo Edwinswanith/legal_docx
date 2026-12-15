@@ -20,7 +20,6 @@ const { createReportTranslationRoutes } = require('../translate/report-routes');
 const { createReportRoutes } = require('../report/routes');
 const { runLimit, translationLimit } = require('../auth/user-limit');
 
-const MATTER_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const RUN_ID_RE = /^[a-f0-9-]{36}$/;
 const MAX_LIST = 200;
 
@@ -40,9 +39,9 @@ function spendByMonth(summaries) {
 
 /**
  * @param {{ manager: object, auth: object, upload: object, safeUploadNames: Function, budgetStopFor: Function,
- *           glossary: () => string[][], logger?: Console, translate?: Function, prepareFile?: Function }} deps
+ *           glossary: () => string[][], branding: object, logger?: Console, translate?: Function, prepareFile?: Function }} deps
  */
-function createRunRoutes({ manager, auth, upload, safeUploadNames, budgetStopFor, glossary, logger = console, translate, prepareFile, translateReport }) {
+function createRunRoutes({ manager, auth, upload, safeUploadNames, budgetStopFor, glossary, branding, logger = console, translate, prepareFile, translateReport }) {
   const router = express.Router();
   const { requireUser, requireAdmin } = auth;
 
@@ -130,21 +129,8 @@ function createRunRoutes({ manager, auth, upload, safeUploadNames, budgetStopFor
     }
   });
 
-  router.get('/runs/:id/reports/:matterId.docx', requireUser, async (req, res, next) => {
-    try {
-      if (!MATTER_ID_RE.test(req.params.matterId)) return res.status(400).send('Bad report id.');
-      const entry = await visibleRun(req);
-      const name = `Legal-Scrutiny-Report-${req.params.matterId}.docx`;
-      const reportPath = entry && path.join(manager.dirOf(entry.id), name);
-      if (!reportPath || !fs.existsSync(reportPath)) return res.status(404).send('Report not found.');
-      return res.download(reportPath, name);
-    } catch (err) {
-      return next(err);
-    }
-  });
-
   router.use(createReviewRoutes({ manager, auth, visibleRun, logger }));
-  router.use(createReportRoutes({ manager, requireUser, visibleRun, logger }));
+  router.use(createReportRoutes({ manager, requireUser, visibleRun, branding, logger }));
   router.use(createReportTranslationRoutes({ manager, requireUser, visibleRun, budgetStopFor, glossary, logger, translateReport }));
 
   router.get('/runs/:id/workbench', requireUser, async (req, res, next) => {
