@@ -1,0 +1,160 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const JSZip = require('jszip');
+
+const { parsePath, checkCorrection, applyCorrections, editableFields } = require('../src/review/corrections');
+const { writeOutputs } = require('../src/pipeline/run-batch');
+const { FileRunStore } = require('../src/runs/run-store');
+const { createRunManager } = require('../src/runs/manager');
+const { createTimings } = require('../src/pipeline/timings');
+const { FileUserStore } = require('../src/auth/user-store');
+const { hashPassword } = require('../src/auth/password');
+const { createApp } = require('../server');
+
+const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+const quiet = { info() {}, warn() {}, error() {}, log() {} };
+
+const extraction = () => ({
+  documentNumber: '5311',
+  documentYear: '2011',
+  executionDate: '18 Aug 2011',
+  parties: [{ role: 'VENDOR', fullName: 'S. GANDHIMATHI', panNumber: 'ABCDE1234F', aadhaarNumber: '2341 2341 2346' }, { role: 'PURCHASER', fullName: 'P. SENTHILKUMAR' }],
+  propertySchedules: [{ oldSurveyNumber: '130/2', extentValue: '48', extentUnit: 'Cents', village: 'Pallavaram' }],
+  citations: [{ field: 'propertySchedules[0].oldSurveyNumber', page: 3, quote: 'S.No.130/2' }],
+});
+
+// ---- corrections ----------------------------------------------------------------
+
+test('only well-formed paths to existing plain fields can be corrected', () => {
+  assert.deepStrictEqual(parsePath('parties[1].panNumber'), ['parties', 1, 'panNumber']);
+  ['__proto__.x', 'constructor', 'parties[0].__proto__', 'citations[0].quote', 'a..b', 'parties[x]', ''].forEach((p) => {
+    assert.strictEqual(parsePath(p), null, p);
+  });
+  const e = extraction();
+  assert.ok(checkCorrection(e, 'parties[0].fullName', 'X').ok);
+  assert.ok(!checkCorrection(e, 'parties[5].fullName', 'X').ok); // no such party
+  assert.ok(!checkCorrection(e, 'parties[0]', 'X').ok); // not a plain field
+  assert.ok(!checkCorrection(e, 'parties[0].fullName', { evil: 1 }).ok);
+  assert.ok(!checkCorrection(e, 'parties[0].fullName', 'x'.repeat(3000)).ok);
+});
+
+test('corrections apply on a copy, latest wins, originals stay untouched', () => {
+  const e = extraction();
+  const out = applyCorrections(e, [
+    { path: 'propertySchedules[0].oldSurveyNumber', value: '130/1' },
+    { path: 'propertySchedules[0].oldSurveyNumber', value: '130/3' },
+    { path: 'parties[0].panNumber', value: '' },
+    { path: 'nonsense[9].x', value: 'ignored' },
+  ]);
+  assert.strictEqual(out.propertySchedules[0].oldSurveyNumber, '130/3');
+  assert.strictEqual(out.parties[0].panNumber, null);
+  assert.strictEqual(e.propertySchedules[0].oldSurveyNumber, '130/2');
+  assert.strictEqual(e.parties[0].panNumber, 'ABCDE1234F');
+  assert.strictEqual({}.x, undefined);
+});
+
+test('editable fields leave out citations', () => {
+  const paths = editableFields(extraction()).map((f) => f.path);
+  assert.ok(paths.includes('parties[1].fullName'));
+  assert.ok(paths.includes('propertySchedules[0].extentUnit'));
+  assert.ok(!paths.some((p) => p.startsWith('citations')));
+});
+
+// ---- the whole review flow over HTTP --------------------------------------------------
+
+// A pipeline stand-in: writes one extraction record and the outputs, no Gemini.
+async function fakeBatch(files, { outputDir, onProgress }) {
+  const dir = path.join(outputDir, 'extractions');
+  fs.mkdirSync(dir, { recursive: true });
+  const record = {
+    sourceFile: files[0].file,
+    label: files[0].label,
+    classification: { documentType: 'SALE_DEED', confidence: 'HIGH' },
+    extraction: extraction(),
+    consensus: { runsRequested: 1, runsSucceeded: 1, disagreements: [{ path: 'propertySchedules[0].oldSurveyNumber', values: ['130/2', '130/1'] }] },
+    validation: { warnings: [], errors: [], isClean: true },
+    needsReview: true,
+  };
+  fs.writeFileSync(path.join(dir, `${record.label}.json`), JSON.stringify(record));
+  onProgress(record.label, 'classified', { classification: record.classification });
+  onProgress(record.label, 'done', {});
+  return writeOutputs([record], outputDir);
+}
+
+async function reportText(file) {
+  const zip = await JSZip.loadAsync(fs.readFileSync(file));
+  return (await zip.file('word/document.xml').async('string')).replace(/<[^>]+>/g, '');
+}
+
+test('a reviewer corrects a field, checks the document, rebuilds and approves the report', async () => {
+  const users = await new FileUserStore(path.join(tmp('us-'), 'users.json')).init();
+  await users.create({ username: 'priya', passwordHash: await hashPassword('priya-password'), role: 'admin' });
+  const store = await new FileRunStore(tmp('rs-')).init();
+  const manager = createRunManager({
+    store, rootDir: tmp('runs-'), timings: createTimings(null), docTypeLabel: () => 'Sale Deed', usdToInr: 95, processBatch: fakeBatch, logger: quiet,
+  });
+  const server = createApp({ store: users, secret: 'x'.repeat(40), logger: quiet, manager }).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-Requested-With': 'fetch' }, body: JSON.stringify({ username: 'priya', password: 'priya-password' }) });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const call = async (method, url, body) => {
+      const res = await fetch(`${base}${url}`, { method, headers: { cookie, 'X-Requested-With': 'fetch', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    };
+    const form = new FormData();
+    form.append('files', new Blob(['%PDF-1.4 <</Type /Page>>']), 'deed.pdf');
+    const { id } = await (await fetch(`${base}/api/runs`, { method: 'POST', headers: { cookie, 'X-Requested-With': 'fetch' }, body: form })).json();
+    const runApi = `/api/runs/${id}`;
+    for (let i = 0; i < 200 && (await call('GET', runApi)).body.status !== 'done'; i += 1) await new Promise((r) => setTimeout(r, 10));
+
+    const docs = await call('GET', `${runApi}/documents`);
+    const deed = docs.body.documents[0];
+    const survey = deed.fields.find((f) => f.path === 'propertySchedules[0].oldSurveyNumber');
+    assert.strictEqual(survey.flagged, true); // the readings disagreed here
+    assert.strictEqual(deed.documentType, 'Sale Deed');
+    assert.ok(!JSON.stringify(docs.body).includes('2341 2341 2346')); // Aadhaar masked in the workbench too
+    assert.strictEqual(deed.fields.find((f) => f.path === 'parties[0].aadhaarNumber').value, 'XXXX XXXX 2346');
+    assert.deepStrictEqual(survey.pages, [3]);
+
+    // Approving before every document is checked is refused.
+    assert.strictEqual((await call('POST', `${runApi}/review-status`, { status: 'in_review' })).status, 200);
+    assert.strictEqual((await call('POST', `${runApi}/review-status`, { status: 'approved' })).status, 409);
+    assert.strictEqual((await call('POST', `${runApi}/review-status`, { status: 'issued' })).status, 409); // can't skip a step
+
+    // Correct, check, approve.
+    assert.strictEqual((await call('PUT', `${runApi}/documents/deed/fields`, { path: '__proto__.polluted', value: 'x' })).status, 400);
+    const fix = await call('PUT', `${runApi}/documents/deed/fields`, { path: 'propertySchedules[0].oldSurveyNumber', value: '130/1' });
+    assert.strictEqual(fix.status, 200);
+    assert.strictEqual(fix.body.correction.previous, '130/2');
+    assert.strictEqual((await call('POST', `${runApi}/documents/deed/approve`, { approved: true })).status, 200);
+    assert.strictEqual((await call('GET', `${runApi}/documents`)).body.review.needsRebuild, true);
+    const approved = await call('POST', `${runApi}/review-status`, { status: 'approved' });
+    assert.strictEqual(approved.status, 200);
+
+    // The report now carries the correction and the approval, not the draft notice.
+    const report = await reportText(path.join(manager.dirOf(id), 'Legal-Scrutiny-Report-MATTER-1.docx'));
+    assert.match(report, /130\/1/);
+    assert.match(report, /approved by priya/);
+    assert.match(report, /1 extracted value\(s\) were corrected/);
+    assert.doesNotMatch(report, /SYSTEM-GENERATED DRAFT/);
+
+    // Locked while approved; the gold export carries the corrected value.
+    assert.strictEqual((await call('PUT', `${runApi}/documents/deed/fields`, { path: 'documentYear', value: '2012' })).status, 409);
+    const gold = await call('GET', `${runApi}/documents/deed/gold`);
+    assert.strictEqual(gold.body._verified, true);
+    assert.match(JSON.stringify(gold.body), /130\/1/);
+
+    // Reopening restores the draft notice; the audit trail survives a reload.
+    assert.strictEqual((await call('POST', `${runApi}/review-status`, { status: 'draft' })).status, 200);
+    assert.match(await reportText(path.join(manager.dirOf(id), 'Legal-Scrutiny-Report-MATTER-1.docx')), /SYSTEM-GENERATED DRAFT/);
+    const saved = await store.get(id);
+    assert.strictEqual(saved.review.corrections.length, 1);
+    assert.deepStrictEqual(saved.review.statusHistory.map((h) => h.to), ['in_review', 'approved', 'draft']);
+  } finally {
+    server.close();
+  }
+});

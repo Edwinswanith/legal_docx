@@ -306,3 +306,28 @@ input[type=file]{display:none;}
 .translate-status{grid-column:1 / -1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
 .translate-status:empty{display:none;}
 @media (max-width:560px){.translate-row{grid-template-columns:1fr;}}
+
+/* Reviewer workbench */
+.wb-status{display:flex;flex-direction:column;gap:12px;}
+.wb-status .btn-row{margin-top:4px;}
+.wb-toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:24px 0 12px;flex-wrap:wrap;}
+.wb-toggle{display:flex;align-items:center;gap:8px;font-size:14px;}
+.wb-doc{margin-top:16px;}
+.wb-doc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;}
+.wb-doc-head h3{margin:0;font-size:17px;}
+.wb-warn{margin:12px 0 0;padding-left:18px;font-size:13px;color:var(--warn);}
+.wb-fields{width:100%;border-collapse:collapse;margin-top:14px;font-size:14px;}
+.wb-fields th,.wb-fields td{padding:6px 6px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;}
+.wb-fields th{font-weight:500;color:var(--text-2);font-size:13px;}
+.wb-fields td.field{width:30%;color:var(--text-2);overflow-wrap:anywhere;}
+.wb-fields input{width:100%;min-height:32px;padding:4px 8px;font:inherit;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);}
+.wb-fields tr.is-flagged td.field{color:var(--warn);font-weight:500;}
+.wb-fields tr.is-corrected input{border-color:var(--accent);}
+.wb-fields .was{font-size:12px;color:var(--muted);margin-top:2px;}
+.wb-fields td.pages{width:90px;white-space:nowrap;font-size:13px;}
+.wb-fields[data-only-flagged="true"] tr.is-plain{display:none;}
+.wb-layout.has-scan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;}
+.wb-scan{position:sticky;top:72px;height:calc(100vh - 96px);display:flex;flex-direction:column;gap:8px;margin-top:16px;}
+.wb-scan-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;}
+.wb-scan iframe{flex:1;width:100%;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2);}
+@media (max-width:900px){.wb-layout.has-scan{grid-template-columns:1fr;}.wb-scan{position:static;height:70vh;}}

@@ -1,4 +1,4 @@
-// The single upload slot's live state, as the intake page sees it. Turns the
+// One run's live state, as the intake page sees it. Turns the
 // pipeline's progress events into: which step each document is on, when that
 // step started, how long each step is expected to take, and a plain-language
 // summary when the run finishes. Every update replaces the state object; the
@@ -7,6 +7,20 @@
 const { summarizeUsage } = require('../usage/meter');
 
 const TIMED_STEPS = ['uploading', 'classifying', 'extracting', 'checking'];
+
+// What the intake page shows per matter, and the unrecognised documents.
+const resultsOf = (matters, unclassified) => ({
+  matters: matters.map((m) => ({
+    matterId: m.matterId,
+    documentCount: m.documents.length,
+    chainSpan: `${m.titleChain.earliestYear ?? '?'}–${m.titleChain.latestYear ?? '?'}`,
+    meetsThirtyFiveYearRule: m.titleChain.meetsThirtyFiveYearRule,
+    surveyConflicts: m.summary.surveyConflictCount,
+    encumbrances: m.encumbrances.length,
+    documentsToCheck: m.summary.flaggedDocumentCount,
+  })),
+  unclassified: unclassified.map((u) => ({ label: u.label, reasoning: u.classification?.reasoning || null })),
+});
 
 function createRunState({ timings, docTypeLabel = (id) => id, now = () => new Date(), usdToInr = 95 }) {
   let state = { status: 'idle', phase: null, startedAt: null, startedBy: null, files: [], matters: null, unclassified: null, error: null };
@@ -131,17 +145,13 @@ function createRunState({ timings, docTypeLabel = (id) => id, now = () => new Da
         status: 'done',
         phase: 'done',
         finishedAt: iso(),
-        matters: matters.map((m) => ({
-          matterId: m.matterId,
-          documentCount: m.documents.length,
-          chainSpan: `${m.titleChain.earliestYear ?? '?'}–${m.titleChain.latestYear ?? '?'}`,
-          meetsThirtyFiveYearRule: m.titleChain.meetsThirtyFiveYearRule,
-          surveyConflicts: m.summary.surveyConflictCount,
-          encumbrances: m.encumbrances.length,
-          documentsToCheck: m.summary.flaggedDocumentCount,
-        })),
-        unclassified: unclassified.map((u) => ({ label: u.label, reasoning: u.classification?.reasoning || null })),
+        ...resultsOf(matters, unclassified),
       };
+    },
+
+    // After a reviewer's corrections are applied: new matter summaries, same run.
+    replaceResults(matters, unclassified) {
+      state = { ...state, ...resultsOf(matters, unclassified) };
     },
 
     fail(message) {

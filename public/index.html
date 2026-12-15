@@ -360,6 +360,7 @@ function renderResults(state) {
       <div class="btn-row">
         <a class="btn btn-primary" href="/runs/${encodeURIComponent(state.id)}/review" target="_blank" rel="noopener">Open review</a>
         <a class="btn" href="/runs/${encodeURIComponent(state.id)}/reports/${encodeURIComponent(m.matterId)}.docx">Download report (.docx)</a>
+        <a class="btn" href="/runs/${encodeURIComponent(state.id)}/workbench">Correct &amp; approve</a>
       </div>`;
     matterCards.appendChild(card);
   });

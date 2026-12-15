@@ -187,8 +187,34 @@ const maskStrings = (value) => {
   return value;
 };
 
-function buildReportData(matter) {
-  return maskStrings(buildUnmaskedReportData(matter));
+// Once a reviewer has approved the run, the draft notice in every section is
+// replaced by who approved it and when, and how many values they corrected.
+function reviewNote(review) {
+  if (!review || !['approved', 'issued'].includes(review.status)) return null;
+  const by = review.statusBy || 'the reviewer';
+  const when = String(review.statusAt || '').slice(0, 10);
+  const corrected = review.correctionCount
+    ? ` ${review.correctionCount} extracted value(s) were corrected by the reviewer.`
+    : '';
+  return `REVIEWED — the extracted data was checked against the original documents and approved by ${by} on ${when}.${corrected} The findings remain subject to the advocate's opinion.`;
+}
+
+// Replace `from` with `to` in every string, however deeply nested.
+const replaceDeep = (value, from, to) => {
+  if (typeof value === 'string') return value.split(from).join(to);
+  if (Array.isArray(value)) return value.map((v) => replaceDeep(v, from, to));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, replaceDeep(v, from, to)]));
+  return value;
+};
+
+function buildReportData(matter, { review = null } = {}) {
+  const data = { ...maskStrings(buildUnmaskedReportData(matter)), subtitle: 'Title Verification Report — System-Generated Draft' };
+  const note = reviewNote(review);
+  if (!note) return data;
+  return {
+    ...replaceDeep(data, DRAFT_NOTE, note),
+    subtitle: `Title Verification Report — Reviewed and approved by ${review.statusBy || 'the reviewer'}`,
+  };
 }
 
 function buildUnmaskedReportData(matter) {

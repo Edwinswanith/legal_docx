@@ -37,6 +37,9 @@ function createRunManager({
       startedAt,
       uploads, // [{ label, storedName }]
       uploadsDeletedAt: null,
+      // Reviewer workbench: field corrections (audit list), documents marked
+      // checked, and the report's status (draft → in_review → approved → issued).
+      review: { corrections: [], approvals: {}, status: 'draft', statusBy: null, statusAt: null, statusHistory: [], rebuiltAt: null, needsRebuild: false },
       state: createRunState({ timings, docTypeLabel, usdToInr, now }),
       jobs: createTranslationJobs(),
     };
@@ -48,6 +51,7 @@ function createRunManager({
     startedAt: e.startedAt,
     uploads: e.uploads,
     uploadsDeletedAt: e.uploadsDeletedAt,
+    review: e.review,
     state: e.state.get(),
     usageEntries: e.state.usageEntries(),
     translations: e.jobs.list(),
@@ -64,6 +68,7 @@ function createRunManager({
   function fromRecord(rec) {
     const entry = newEntry(rec);
     entry.uploadsDeletedAt = rec.uploadsDeletedAt || null;
+    entry.review = { ...entry.review, ...(rec.review || {}) };
     entry.state.restore(rec.state, rec.usageEntries || []);
     entry.jobs.restore(rec.translations || []);
     return entry;
@@ -154,6 +159,14 @@ function createRunManager({
         startedBy: entry.startedBy,
         queuePosition: position >= 0 ? position + 1 : null,
         uploadsDeletedAt: entry.uploadsDeletedAt,
+        review: {
+          status: entry.review.status,
+          statusBy: entry.review.statusBy,
+          statusAt: entry.review.statusAt,
+          correctionCount: entry.review.corrections.length,
+          approvedDocuments: Object.keys(entry.review.approvals).length,
+          needsRebuild: entry.review.needsRebuild,
+        },
         translations: publicJobs(entry.jobs),
       };
     },

@@ -141,7 +141,7 @@ function generateReportBuffer(reportData) {
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 240 },
-      children: [new TextRun({ text: '(Title Verification Report — System-Generated Draft)', italics: true, color: GRAY })],
+      children: [new TextRun({ text: `(${reportData.subtitle || 'Title Verification Report — System-Generated Draft'})`, italics: true, color: GRAY })],
     }),
   );
 

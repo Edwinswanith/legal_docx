@@ -18,20 +18,25 @@ async function processBatch(entries, { outputDir, onProgress, onUsage, shouldSto
   const results = await runOnFiles(entries, { outputDir: extractionsDir, onProgress, onUsage, shouldStop });
 
   onPhase('finishing'); // title chain, report and review page
-  const records = loadExtractionRecords(extractionsDir);
-  const { matters, unclassified } = buildMattersFromRecords(records);
-
-  for (const matter of matters) {
-    fs.writeFileSync(path.join(outputDir, `${matter.matterId}.json`), JSON.stringify(matter, null, 2));
-    const reportData = buildReportData(matter);
-    await generateReportFile(reportData, path.join(outputDir, `Legal-Scrutiny-Report-${matter.matterId}.docx`));
-  }
-
-  const reviewHtml = generateReviewHtml({ matters, unclassified });
-  const reviewPath = path.join(outputDir, 'matter-review.html');
-  fs.writeFileSync(reviewPath, reviewHtml);
-
+  const { matters, unclassified, reviewPath } = await writeOutputs(loadExtractionRecords(extractionsDir), outputDir);
   return { results, matters, unclassified, reviewPath, extractionsDir };
 }
 
-module.exports = { processBatch, DEFAULT_EXTRACTIONS_DIR };
+// Stages 03-05 from extraction records already in hand: reconcile into
+// matters, write each matter's JSON and report, and the review page. No
+// Gemini calls — this is also how a reviewed run is rebuilt after
+// corrections. `review` (optional) carries the reviewer's sign-off into the
+// report's notes.
+async function writeOutputs(records, outputDir, { review = null } = {}) {
+  const { matters, unclassified } = buildMattersFromRecords(records);
+  for (const matter of matters) {
+    fs.writeFileSync(path.join(outputDir, `${matter.matterId}.json`), JSON.stringify(matter, null, 2));
+    const reportData = buildReportData(matter, { review });
+    await generateReportFile(reportData, path.join(outputDir, `Legal-Scrutiny-Report-${matter.matterId}.docx`));
+  }
+  const reviewPath = path.join(outputDir, 'matter-review.html');
+  fs.writeFileSync(reviewPath, generateReviewHtml({ matters, unclassified }));
+  return { matters, unclassified, reviewPath };
+}
+
+module.exports = { processBatch, writeOutputs, DEFAULT_EXTRACTIONS_DIR };

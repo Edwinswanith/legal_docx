@@ -8,11 +8,13 @@
 //   GET  /runs/:id/review          reviewer page
 //   GET  /runs/:id/files/:name     an uploaded scan (the review page links pages of it)
 //   GET  /runs/:id/reports/:m.docx a generated report
+//   GET  /runs/:id/workbench       reviewer workbench (corrections, sign-off) — see review/routes.js
 
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { createTranslationRoutes, publicJobs } = require('../translate/routes');
+const { createReviewRoutes } = require('../review/routes');
 
 const MATTER_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
 const RUN_ID_RE = /^[a-f0-9-]{36}$/;
@@ -129,6 +131,17 @@ function createRunRoutes({ manager, auth, upload, safeUploadNames, budgetStopFor
       const reportPath = entry && path.join(manager.dirOf(entry.id), name);
       if (!reportPath || !fs.existsSync(reportPath)) return res.status(404).send('Report not found.');
       return res.download(reportPath, name);
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  router.use(createReviewRoutes({ manager, auth, visibleRun, logger }));
+
+  router.get('/runs/:id/workbench', requireUser, async (req, res, next) => {
+    try {
+      if (!(await visibleRun(req))) return res.status(404).send('Run not found.');
+      return res.sendFile(path.join(__dirname, '..', '..', 'public', 'workbench.html'));
     } catch (err) {
       return next(err);
     }
