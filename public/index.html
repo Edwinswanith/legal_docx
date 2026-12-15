@@ -75,6 +75,7 @@
     <h2 class="section-title">Your report</h2>
     <div id="matterCards"></div>
     <div id="unclassifiedBox" class="alert alert-warn hidden"></div>
+    <div id="extras" class="extras"></div>
   </section>
 
   <section id="errorSection" class="section hidden">
@@ -89,6 +90,7 @@
 
 <script src="/assets/shell.js"></script>
 <script src="/assets/progress.js"></script>
+<script src="/assets/results-extras.js"></script>
 <script>
 const { apiFetch } = window.Shell;
 const dropzone = document.getElementById('dropzone');
@@ -321,7 +323,31 @@ function renderResults(state) {
   } else {
     unclassifiedBox.classList.add('hidden');
   }
+  renderExtras(state);
   resultsSection.classList.remove('hidden');
+}
+
+// Usage and translation panels. While a translation runs, poll slowly and
+// redraw only these panels (the main run is already finished).
+let extrasTimer = null;
+function renderExtras(state) {
+  window.ResultsExtras.render(document.getElementById('extras'), state, { apiFetch, onStarted: watchTranslations });
+  if (!window.ResultsExtras.isTranslating(state) && extrasTimer) {
+    clearInterval(extrasTimer);
+    extrasTimer = null;
+  }
+}
+async function refreshExtras() {
+  try {
+    const state = await (await apiFetch('/api/status')).json();
+    if (state.status === 'done') renderExtras(state);
+  } catch {
+    // next poll retries
+  }
+}
+function watchTranslations() {
+  refreshExtras();
+  if (!extrasTimer) extrasTimer = setInterval(refreshExtras, 3000);
 }
 
 function stopTracking() {
@@ -403,6 +429,7 @@ apiFetch('/api/status').then((r) => r.json()).then((state) => {
   } else if (state.status === 'done' || state.status === 'error') {
     progressSection.classList.remove('hidden');
     applyState(state);
+    if (window.ResultsExtras.isTranslating(state)) watchTranslations();
   }
 }).catch(() => {});
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Scores extraction configurations against the verified gold set.
-//   node scripts/benchmark.js [--models pro,flash] [--runs 2]
+//   node scripts/benchmark.js [--models pro,flash,gemini-3.8-flash] [--runs 2]
+//                             [--gold <dir>] [--extractions <dir>]
+// --models takes the short names below or any Gemini model id.
 // For each verified gold document and each model: extract `runs` times in
 // parallel, then score run 1 alone ("single") and the consensus merge of all
 // runs ("consensus"). Reports recall/precision and wall-clock per document.
@@ -13,16 +15,19 @@ try { process.loadEnvFile(path.join(__dirname, '..', '.env')); } catch { /* env 
 const { createClient, uploadDocument, extractFields } = require('../src/gemini/client');
 const { mergeRuns } = require('../src/pipeline/consensus');
 const { scoreAgainstGold } = require('../src/eval/gold');
+const { summarizeUsage } = require('../src/usage/meter');
+const { usdToInrRate } = require('../src/usage/pricing');
 
 const ROOT = path.join(__dirname, '..');
-const GOLD_DIR = path.join(ROOT, 'gold');
-const EXTRACTIONS = path.join(ROOT, 'output', 'extractions');
 const MODELS = { pro: 'gemini-pro-latest', flash: 'gemini-flash-latest' };
+const modelId = (key) => MODELS[key] || key;
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
 };
+const GOLD_DIR = path.resolve(arg('gold', path.join(ROOT, 'gold')));
+const EXTRACTIONS = path.resolve(arg('extractions', path.join(ROOT, 'output', 'extractions')));
 const models = arg('models', 'pro,flash').split(',');
 const RUNS = Number(arg('runs', 2));
 
@@ -49,9 +54,11 @@ async function main() {
     const uploaded = await uploadDocument(ai, gold._source);
     for (const key of models) {
       const started = Date.now();
+      const usage = [];
       const settled = await Promise.allSettled(
-        Array.from({ length: RUNS }, () => extractFields(ai, uploaded, typeId, { model: MODELS[key] })),
+        Array.from({ length: RUNS }, () => extractFields(ai, uploaded, typeId, { model: modelId(key), onUsage: (e) => usage.push(e) })),
       );
+      const cost = summarizeUsage(usage, { usdToInr: usdToInrRate() });
       const seconds = (Date.now() - started) / 1000;
       const runs = settled.filter((r) => r.status === 'fulfilled').map((r) => r.value);
       settled.filter((r) => r.status === 'rejected').forEach((r) => console.log(`   ${key}: run failed — ${r.reason.message.slice(0, 120)}`));
@@ -59,8 +66,8 @@ async function main() {
       const single = scoreAgainstGold(runs[0], gold);
       const consensus = scoreAgainstGold(mergeRuns(runs).merged, gold);
       const flagged = mergeRuns(runs).disagreements.length;
-      results.push({ doc: file, model: key, seconds, runsOk: runs.length, single, consensus, flagged, runs });
-      console.log(`   ${key.padEnd(5)} ${seconds.toFixed(0).padStart(4)}s  single R ${pct(single.overall.recall)} P ${pct(single.overall.precision)}  | consensus R ${pct(consensus.overall.recall)} P ${pct(consensus.overall.precision)}  | ${flagged} flagged`);
+      results.push({ doc: file, model: key, resolvedModel: usage[0]?.model, seconds, inr: cost.inr, tokens: cost.totalTokens, runsOk: runs.length, single, consensus, flagged, runs });
+      console.log(`   ${key.padEnd(5)} ${seconds.toFixed(0).padStart(4)}s  single R ${pct(single.overall.recall)} P ${pct(single.overall.precision)}  | consensus R ${pct(consensus.overall.recall)} P ${pct(consensus.overall.precision)}  | ${flagged} flagged | ₹${cost.inr.toFixed(2)}`);
     }
   }
 
@@ -71,7 +78,8 @@ async function main() {
     const s = pool(ok.map((r) => r.single));
     const c = pool(ok.map((r) => r.consensus));
     const avgSec = ok.reduce((n, r) => n + r.seconds, 0) / ok.length;
-    console.log(`${key.padEnd(5)} single R ${pct(s.recall)} P ${pct(s.precision)} | consensus R ${pct(c.recall)} P ${pct(c.precision)} | avg ${avgSec.toFixed(0)}s/doc for ${RUNS} parallel runs`);
+    const inr = ok.reduce((n, r) => n + r.inr, 0);
+    console.log(`${key.padEnd(5)} single R ${pct(s.recall)} P ${pct(s.precision)} | consensus R ${pct(c.recall)} P ${pct(c.precision)} | avg ${avgSec.toFixed(0)}s/doc for ${RUNS} parallel runs | ₹${inr.toFixed(2)} total (${ok[0].resolvedModel})`);
   }
 
   const out = path.join(ROOT, 'output', `benchmark-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);

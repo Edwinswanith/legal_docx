@@ -10,10 +10,10 @@ const CONSENSUS_RUNS = Math.max(1, Number(process.env.CONSENSUS_RUNS) || 2);
 // Runs extraction CONSENSUS_RUNS times in parallel. A run that fails is
 // dropped (the document still extracts from the survivors, flagged as single-
 // run); only all runs failing is an error.
-async function extractWithConsensus(client, file, typeId, progress = () => {}) {
+async function extractWithConsensus(client, file, typeId, progress = () => {}, onUsage) {
   let finished = 0;
   const settled = await Promise.allSettled(Array.from({ length: CONSENSUS_RUNS }, () =>
-    extractFields(client, file, typeId).finally(() => {
+    extractFields(client, file, typeId, { onUsage }).finally(() => {
       finished += 1;
       progress('extract-run-finished', { finished, total: CONSENSUS_RUNS });
     })));
@@ -38,18 +38,25 @@ function outputPathFor(filePath, outputDir) {
 // Returns the same record it writes to disk. `onProgress(stage, extra)` is
 // optional — the CLI ignores it (console output already shows progress),
 // the upload server uses it to report live per-file status.
-async function runOnFile(filePath, { ai, label, outputDir = OUTPUT_DIR, onProgress } = {}) {
+async function runOnFile(filePath, { ai, label, outputDir = OUTPUT_DIR, onProgress, onUsage } = {}) {
   if (!fs.existsSync(filePath)) {
     throw new Error(`File not found: ${filePath}`);
   }
   const client = ai || createClient();
   const startedAt = new Date().toISOString();
   const progress = onProgress || (() => {});
+  // Usage of this document's calls, kept on its record and passed upward.
+  const usage = [];
+  const recordUsage = (entry) => {
+    const labelled = { ...entry, label: label || path.basename(filePath) };
+    usage.push(labelled);
+    if (onUsage) onUsage(labelled);
+  };
 
   progress('uploading');
   const file = await uploadDocument(client, filePath);
   progress('classifying');
-  const classification = await classifyDocument(client, file);
+  const classification = await classifyDocument(client, file, { onUsage: recordUsage });
   progress('classified', { classification });
 
   let extraction = null;
@@ -58,7 +65,7 @@ async function runOnFile(filePath, { ai, label, outputDir = OUTPUT_DIR, onProgre
 
   if (classification.documentType !== 'UNCLASSIFIED') {
     progress('extracting', { runsTotal: CONSENSUS_RUNS });
-    ({ extraction, consensus } = await extractWithConsensus(client, file, classification.documentType, progress));
+    ({ extraction, consensus } = await extractWithConsensus(client, file, classification.documentType, progress, recordUsage));
     progress('checking');
     validation = validateExtraction(extraction);
     progress('extracted', { validation });
@@ -74,6 +81,7 @@ async function runOnFile(filePath, { ai, label, outputDir = OUTPUT_DIR, onProgre
     extraction,
     consensus,
     validation,
+    usage,
     needsReview:
       classification.documentType === 'UNCLASSIFIED' ||
       classification.confidence !== 'HIGH' ||
@@ -88,7 +96,7 @@ async function runOnFile(filePath, { ai, label, outputDir = OUTPUT_DIR, onProgre
   return record;
 }
 
-async function runOnFiles(entries, { outputDir = OUTPUT_DIR, onProgress } = {}) {
+async function runOnFiles(entries, { outputDir = OUTPUT_DIR, onProgress, onUsage } = {}) {
   const client = createClient();
   const results = [];
   for (const entry of entries) {
@@ -100,6 +108,7 @@ async function runOnFiles(entries, { outputDir = OUTPUT_DIR, onProgress } = {}) 
         ai: client,
         label,
         outputDir,
+        onUsage,
         onProgress: onProgress && ((stage, extra) => onProgress(label || filePath, stage, extra)),
       });
       results.push(record);

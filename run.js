@@ -35,8 +35,19 @@ function pdfsIn(dir) {
     .map((f) => ({ label: path.basename(f, '.pdf'), file: path.join(dir, f) }));
 }
 
+function printUsage(entries) {
+  const { summarizeUsage } = require('./src/usage/meter');
+  const { usdToInrRate } = require('./src/usage/pricing');
+  const u = summarizeUsage(entries, { usdToInr: usdToInrRate() });
+  const n = (x) => x.toLocaleString('en-IN');
+  console.log(`\nGemini usage: ${n(u.calls)} call(s), ${n(u.totalTokens)} tokens (input ${n(u.inputTokens)}, output ${n(u.outputTokens)}, thinking ${n(u.thinkingTokens)})`);
+  console.log(`Estimated cost: ₹${u.inr.toFixed(2)} ($${u.usd.toFixed(4)} at ₹${u.usdToInr}/$)`);
+  if (u.unpricedModels.length) console.log(`  No price known for: ${u.unpricedModels.join(', ')} — not included above.`);
+}
+
 async function runBatchAndReport(entries) {
-  const { matters, unclassified, reviewPath } = await processBatch(entries, { outputDir: OUTPUT_ROOT });
+  const usage = [];
+  const { matters, unclassified, reviewPath } = await processBatch(entries, { outputDir: OUTPUT_ROOT, onUsage: (e) => usage.push(e) });
   matters.forEach((matter) => {
     console.log(`\n${matter.matterId}: ${matter.documents.length} document(s), chain ${matter.titleChain.earliestYear ?? '?'}-${matter.titleChain.latestYear ?? '?'}, ${matter.summary.surveyConflictCount} survey conflict(s)`);
     console.log(`  -> ${path.relative(process.cwd(), path.join(OUTPUT_ROOT, `${matter.matterId}.json`))}`);
@@ -46,6 +57,7 @@ async function runBatchAndReport(entries) {
   if (unclassified.length) {
     console.log(`\n${unclassified.length} document(s) did not match any registered type — see the reviewer page.`);
   }
+  printUsage(usage);
 }
 
 // --reconcile skips ingest and rebuilds matters/reports/review from

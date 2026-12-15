@@ -1,0 +1,67 @@
+// What a Gemini call costs, from the token counts the API returns with every
+// response. Prices are USD per 1M tokens, Paid Tier, from
+// https://ai.google.dev/gemini-api/docs/pricing (checked 2026-12-15).
+// Thinking tokens are billed at the output rate. Google changes these —
+// re-check the page and update this table when a model or price moves.
+//
+// Matched against the *resolved* model the API reports (response.modelVersion,
+// e.g. "gemini-3.1-pro-preview"), not the "-latest" alias the code asks for,
+// so an alias moving to a new model shows up as "price unknown" instead of
+// being silently billed at the old model's rate.
+
+const PRICE_TABLE = Object.freeze([
+  {
+    model: /^gemini-3\.1-pro/,
+    periods: [
+      {
+        // Long prompts are billed at a higher rate for the whole request.
+        tiers: [
+          { maxPromptTokens: 200000, input: 2.0, output: 12.0 },
+          { maxPromptTokens: Infinity, input: 4.0, output: 18.0 },
+        ],
+      },
+    ],
+  },
+  {
+    model: /^gemini-3\.8-flash/,
+    periods: [
+      { until: '2026-12-31', tiers: [{ maxPromptTokens: Infinity, input: 0.75, output: 3.75 }] }, // introductory
+      { tiers: [{ maxPromptTokens: Infinity, input: 1.5, output: 7.5 }] },
+    ],
+  },
+  {
+    model: /^gemini-3\.5-flash-lite/,
+    periods: [{ tiers: [{ maxPromptTokens: Infinity, input: 0.3, output: 2.5 }] }],
+  },
+]);
+
+const PER_MILLION = 1_000_000;
+
+// Used only when USD_INR_RATE is not set. A rough mid-2026 market rate; set
+// USD_INR_RATE to the rate you are actually billed at.
+const DEFAULT_USD_INR = 95;
+
+function usdToInrRate(env = process.env) {
+  const rate = Number(env.USD_INR_RATE);
+  return Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_USD_INR;
+}
+
+function periodFor(entry, isoDate) {
+  const day = isoDate.slice(0, 10);
+  return entry.periods.find((p) => !p.until || day <= p.until) || null;
+}
+
+/**
+ * Price one call. Returns { usd: number|null, priced: boolean }.
+ * @param {{ model: string, inputTokens: number, outputTokens: number, thinkingTokens: number, at: string }} call
+ */
+function priceCall({ model, inputTokens = 0, outputTokens = 0, thinkingTokens = 0, at }) {
+  const entry = PRICE_TABLE.find((e) => e.model.test(model || ''));
+  const period = entry && periodFor(entry, at || new Date().toISOString());
+  if (!period) return { usd: null, priced: false };
+  const tier = period.tiers.find((t) => inputTokens <= t.maxPromptTokens);
+  const usd = (inputTokens * tier.input + (outputTokens + thinkingTokens) * tier.output) / PER_MILLION;
+  return { usd, priced: true };
+}
+
+module.exports = { priceCall, usdToInrRate, DEFAULT_USD_INR, PRICE_TABLE };

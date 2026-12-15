@@ -25,6 +25,9 @@ const { createTimings, countPdfPages } = require('./src/pipeline/timings');
 const { DOC_TYPES } = require('./src/registry/doc-types');
 const { createUserStore } = require('./src/auth/user-store');
 const { createAuth, ensureBootstrapAdmin } = require('./src/auth/routes');
+const { usdToInrRate } = require('./src/usage/pricing');
+const { createTranslationJobs } = require('./src/translate/jobs');
+const { createTranslationRoutes, publicJobs } = require('./src/translate/routes');
 
 const PORT = process.env.PORT || 4174;
 const CURRENT_DIR = path.join(__dirname, 'output', 'current');
@@ -36,7 +39,10 @@ const TIMINGS_FILE = path.join(__dirname, 'data', 'timings.json');
 const docTypeLabel = (id) => DOC_TYPES.find((t) => t.id === id)?.label || 'Unrecognised document';
 
 // The one and only run — overwritten every time, never appended to.
-const run = createRunState({ timings: createTimings(TIMINGS_FILE), docTypeLabel });
+const run = createRunState({ timings: createTimings(TIMINGS_FILE), docTypeLabel, usdToInr: usdToInrRate() });
+// Translations of the current run's documents, and where those documents are on disk.
+const translations = createTranslationJobs();
+let currentUploads = [];
 
 // Wipe everything from the previous run before starting a new one — the
 // overwrite semantics the tool is built around, not just "write on top of".
@@ -50,6 +56,7 @@ async function runPipeline(entries, logger = console) {
     const { matters, unclassified } = await processBatch(entries, {
       outputDir: CURRENT_DIR,
       onProgress: (label, stage, extra) => run.fileEvent(label, stage, extra),
+      onUsage: (entry) => run.addUsage(entry),
       onPhase: (name) => run.phase(name),
     });
     run.finish(matters, unclassified);
@@ -110,10 +117,16 @@ function createApp({ store, secret, secure = false, logger = console }) {
     if (run.isRunning()) {
       return res.status(409).json({ error: `A run started by ${run.get().startedBy || 'another user'} is in progress — wait for it to finish.` });
     }
+    // A new upload wipes the files a running translation is reading.
+    if (translations.isRunning()) {
+      return res.status(409).json({ error: 'A translation is in progress — wait for it to finish.' });
+    }
 
     const labeled = safeUploadNames(req.files);
 
     clearCurrentDir();
+    translations.clear();
+    currentUploads = [];
     run.start(labeled.map((f) => ({ label: f.label, pages: countPdfPages(f.buffer) })), req.user.username);
 
     let entries;
@@ -123,6 +136,7 @@ function createApp({ store, secret, secure = false, logger = console }) {
         fs.writeFileSync(filePath, f.buffer);
         return { label: f.label, file: filePath };
       });
+      currentUploads = entries;
     } catch (err) {
       // Never leave the slot stuck in "running" — that would 409 every later upload.
       logger.error('[upload]', err);
@@ -135,8 +149,17 @@ function createApp({ store, secret, secure = false, logger = console }) {
   });
 
   app.get('/api/status', auth.requireUser, (_req, res) => {
-    res.json(run.get());
+    res.json({ ...run.get(), translations: publicJobs(translations) });
   });
+
+  app.use(createTranslationRoutes({
+    run,
+    jobs: translations,
+    uploads: () => currentUploads,
+    outputDir: path.join(CURRENT_DIR, 'translations'),
+    requireUser: auth.requireUser,
+    logger,
+  }));
 
   app.get('/review', auth.requireUser, (_req, res) => {
     const reviewPath = path.join(CURRENT_DIR, 'matter-review.html');

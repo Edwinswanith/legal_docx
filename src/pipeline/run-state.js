@@ -4,10 +4,14 @@
 // summary when the run finishes. Every update replaces the state object; the
 // server hands out snapshots, never the live one.
 
+const { summarizeUsage } = require('../usage/meter');
+
 const TIMED_STEPS = ['uploading', 'classifying', 'extracting', 'checking'];
 
-function createRunState({ timings, docTypeLabel = (id) => id, now = () => new Date() }) {
+function createRunState({ timings, docTypeLabel = (id) => id, now = () => new Date(), usdToInr = 95 }) {
   let state = { status: 'idle', phase: null, startedAt: null, startedBy: null, files: [], matters: null, unclassified: null, error: null };
+  // Every Gemini call this run made (documents and later translations).
+  let usage = [];
 
   const iso = () => now().toISOString();
   const secondsSince = (isoTime) => (now() - Date.parse(isoTime)) / 1000;
@@ -29,10 +33,15 @@ function createRunState({ timings, docTypeLabel = (id) => id, now = () => new Da
   }
 
   return {
-    get: () => structuredClone({ ...state, now: iso() }),
+    get: () => structuredClone({ ...state, usage: summarizeUsage(usage, { usdToInr }), now: iso() }),
+
+    addUsage(entry) {
+      usage = [...usage, entry];
+    },
     isRunning: () => state.status === 'running',
 
     start(files, startedBy) {
+      usage = [];
       state = {
         status: 'running',
         phase: 'documents',

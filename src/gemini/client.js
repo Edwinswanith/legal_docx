@@ -1,6 +1,7 @@
 const path = require('path');
 const { GoogleGenAI, createUserContent, createPartFromUri } = require('@google/genai');
 const { getClassificationSchema, getExtractionSchema, registryCatalogForPrompt } = require('../registry/build-schema');
+const { usageEntry } = require('../usage/meter');
 
 // `-latest` aliases instead of a pinned dated model: this project's whole
 // premise is that it shouldn't need code changes as things move underneath it.
@@ -101,7 +102,13 @@ If the document is a multi-page PDF, base the classification on the primary deed
 
 If nothing in the registry genuinely fits, return UNCLASSIFIED and suggest a label — do not force a poor match.`;
 
-async function classifyDocument(ai, file) {
+// Every generateContent call reports its token usage through the caller's
+// optional onUsage(entry) — see src/usage/meter.js.
+function reportUsage(onUsage, step, requestedModel, response) {
+  if (onUsage) onUsage(usageEntry({ step, requestedModel, response }));
+}
+
+async function classifyDocument(ai, file, { onUsage } = {}) {
   const response = await withRetry(() =>
     ai.models.generateContent({
       model: CLASSIFY_MODEL,
@@ -113,6 +120,7 @@ async function classifyDocument(ai, file) {
       },
     }),
   );
+  reportUsage(onUsage, 'classify', CLASSIFY_MODEL, response);
   return JSON.parse(response.text);
 }
 
@@ -132,7 +140,7 @@ Conventions in these deeds that are easy to get wrong:
 - Read PAN and Aadhaar numbers from the attached ID-card copies as well as the deed text; they often appear only there.`;
 }
 
-async function extractFields(ai, file, typeId, { model = EXTRACT_MODEL } = {}) {
+async function extractFields(ai, file, typeId, { model = EXTRACT_MODEL, onUsage } = {}) {
   const { getDocType } = require('../registry/doc-types');
   const docType = getDocType(typeId);
   const response = await withRetry(() =>
@@ -147,7 +155,8 @@ async function extractFields(ai, file, typeId, { model = EXTRACT_MODEL } = {}) {
     }),
     { label: 'extract', timeoutMs: EXTRACT_TIMEOUT_MS },
   );
+  reportUsage(onUsage, 'extract', model, response);
   return JSON.parse(response.text);
 }
 
-module.exports = { createClient, uploadDocument, classifyDocument, extractFields };
+module.exports = { createClient, uploadDocument, classifyDocument, extractFields, withRetry, reportUsage };

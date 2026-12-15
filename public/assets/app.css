@@ -288,3 +288,21 @@ input[type=file]{display:none;}
 @media (prefers-reduced-motion:reduce){
   *{animation:none !important;transition:none !important;}
 }
+
+/* Usage and translation panels under the report */
+.extras > .panel{margin-top:16px;}
+.usage-total{font-size:20px;font-weight:600;}
+.usage-table{width:100%;border-collapse:collapse;font-size:14px;margin:4px 0 10px;}
+.usage-table th,.usage-table td{padding:8px 6px;border-bottom:1px solid var(--border);text-align:left;}
+.usage-table th{font-weight:500;color:var(--text-2);font-size:13px;}
+.usage-table .num{text-align:right;font-variant-numeric:tabular-nums;}
+.translate-list{list-style:none;margin:0;padding:0;}
+.translate-row{display:grid;grid-template-columns:1fr auto;gap:8px 16px;align-items:center;padding:12px 0;border-top:1px solid var(--border);}
+.translate-row:first-child{border-top:0;padding-top:0;}
+.translate-doc{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.translate-doc b{overflow-wrap:anywhere;}
+.translate-controls{display:flex;gap:8px;align-items:center;}
+.translate-controls select{width:auto;min-height:30px;padding:4px 8px;font-size:13px;}
+.translate-status{grid-column:1 / -1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.translate-status:empty{display:none;}
+@media (max-width:560px){.translate-row{grid-template-columns:1fr;}}
