@@ -104,23 +104,6 @@ const progressSection = document.getElementById('progressSection');
 const resultsSection = document.getElementById('resultsSection');
 const matterCards = document.getElementById('matterCards');
 
-// Tamil report: made on first click (about a minute), then downloaded.
-async function tamilReport(btn, runId, matterId) {
-  const original = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Preparing Tamil report…';
-  try {
-    const res = await apiFetch(`/api/runs/${encodeURIComponent(runId)}/reports/${encodeURIComponent(matterId)}/tamil`, { method: 'POST' });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || 'The Tamil report could not be prepared.');
-    location.href = body.url;
-  } catch (err) {
-    alert(err.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = original;
-  }
-}
 const unclassifiedBox = document.getElementById('unclassifiedBox');
 const errorSection = document.getElementById('errorSection');
 const errorBox = document.getElementById('errorBox');
@@ -377,12 +360,13 @@ function renderResults(state) {
         <div class="${m.seriousRedFlags ? 'is-bad' : m.redFlags ? 'is-warn' : 'is-ok'}"><dt>Red flags</dt><dd>${m.redFlags ? `${m.redFlags}${m.seriousRedFlags ? ` (${m.seriousRedFlags} serious)` : ''}` : 'None'}</dd></div>
       </dl>
       <div class="btn-row">
-        <a class="btn btn-primary" href="/runs/${encodeURIComponent(state.id)}/review" target="_blank" rel="noopener">Open review</a>
-        <a class="btn" href="/runs/${encodeURIComponent(state.id)}/reports/${encodeURIComponent(m.matterId)}.docx">Download report (.docx)</a>
-        <button type="button" class="btn" data-tamil-report="${esc(m.matterId)}">Tamil report (.docx)</button>
+        <a class="btn btn-primary" href="/runs/${encodeURIComponent(state.id)}/reports/${encodeURIComponent(m.matterId)}/view">Review report</a>
+        <a class="btn" href="/runs/${encodeURIComponent(state.id)}/reports/${encodeURIComponent(m.matterId)}/view?lang=ta" lang="ta">தமிழ்</a>
+        <a class="btn" href="/runs/${encodeURIComponent(state.id)}/reports/${encodeURIComponent(m.matterId)}.docx">Word</a>
+        <a class="btn" href="/runs/${encodeURIComponent(state.id)}/reports/${encodeURIComponent(m.matterId)}.pdf">PDF</a>
         <a class="btn" href="/runs/${encodeURIComponent(state.id)}/workbench">Correct &amp; approve</a>
+        <a class="btn btn-ghost" href="/runs/${encodeURIComponent(state.id)}/review" target="_blank" rel="noopener">Facts &amp; citations</a>
       </div>`;
-    card.querySelector('[data-tamil-report]').addEventListener('click', (e) => tamilReport(e.currentTarget, state.id, m.matterId));
     matterCards.appendChild(card);
   });
 

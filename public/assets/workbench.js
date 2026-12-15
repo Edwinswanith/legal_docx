@@ -52,7 +52,11 @@
     const docs = data.documents.filter((d) => d.hasExtraction);
     const checked = docs.filter((d) => d.approved).length;
     const moves = data.allowedMoves.map((m) => `<button class="btn ${m === 'draft' ? '' : 'btn-primary'}" type="button" data-move="${m}">${MOVE_LABELS[m]}</button>`).join('');
-    const reports = (run?.matters || []).map((m) => `<a class="btn btn-sm" href="/runs/${encodeURIComponent(runId)}/reports/${encodeURIComponent(m.matterId)}.docx">${esc(m.matterId)} report (.docx)</a>`).join('');
+    const reports = (run?.matters || []).map((m) => {
+      const base = `/runs/${encodeURIComponent(runId)}/reports/${encodeURIComponent(m.matterId)}`;
+      return `<a class="btn btn-sm btn-primary" href="${base}/view">Read ${esc(m.matterId)} report</a>`
+        + `<a class="btn btn-sm" href="${base}.docx">Word</a><a class="btn btn-sm" href="${base}.pdf">PDF</a>`;
+    }).join('');
     statusEl.innerHTML = `
       <div class="result-head"><h3>Report status <span class="badge ${cls}">${label}</span></h3>
         <span class="muted small">${r.statusBy ? `${esc(label)} by ${esc(r.statusBy)}, ${esc(when(r.statusAt))}` : ''}</span></div>

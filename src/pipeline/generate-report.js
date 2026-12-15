@@ -18,34 +18,7 @@ const GRAY = '808080';
 const LABEL_COLOR = '444444';
 const RULE_COLOR = 'BFBFBF';
 
-// Headings and cover labels; a translated report passes its own (bilingual)
-// set in reportData.labels.
-const ENGLISH_LABELS = Object.freeze({
-  title: 'LEGAL SCRUTINY REPORT',
-  referenceNo: 'Reference No.:',
-  dateOfReport: 'Date of Report:',
-  clientPurchaser: 'Client / Purchaser:',
-  vendors: 'Vendor(s):',
-  propertySchedule: 'Property / Schedule:',
-  surveyNo: 'Survey No. (Old → New):',
-  preparedBy: 'Prepared By (Advocate):',
-  enrollment: 'Enrollment / Bar No.:',
-  sections: {
-    section1: 'DOCUMENT DESCRIPTION',
-    section2: 'TITLE FLOW FOR THE PAST 35 YEARS',
-    section3: 'VENDOR AND PURCHASER DETAILS',
-    section4: 'OLD SURVEY NUMBER AND NEW SURVEY NUMBER',
-    section5: 'EXTENT DETAILS',
-  },
-  findings: 'Findings',
-  redFlags: 'POINTS REQUIRING ATTENTION',
-  redFlagsLabel: 'System checks',
-  conclusion: 'CONCLUSION',
-  conclusionIntro: 'Based on the scrutiny of the available title documents, the system-suggested position on each point is (advocate confirmation required before issue):',
-  finalOpinion: 'Final Legal Opinion:',
-  overallOpinion: 'Overall Opinion',
-  machineNote: null,
-});
+const { ENGLISH_LABELS } = require('./report-labels');
 // Word uses the complex-script font for Tamil text.
 const FONT = { ascii: 'Calibri', hAnsi: 'Calibri', cs: 'Nirmala UI' };
 

@@ -275,6 +275,7 @@ function matterSection(matter, idx) {
     <div class="matter-head">
       <h2 id="${id('title')}">${esc(matter.matterId)}</h2>
       <span class="review-meta">${plural(s.documentCount, 'document')} · generated ${esc(new Date(matter.generatedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</span>
+      <a class="btn btn-sm" href="reports/${encodeURIComponent(matter.matterId)}/view">Read the report</a>
     </div>
 
     <nav class="subnav" aria-label="${esc(matter.matterId)} sections">

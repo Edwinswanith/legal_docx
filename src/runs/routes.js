@@ -7,7 +7,8 @@
 //   GET  /api/status               the signed-in user's latest run (for the intake page)
 //   GET  /runs/:id/review          reviewer page
 //   GET  /runs/:id/files/:name     an uploaded scan (the review page links pages of it)
-//   GET  /runs/:id/reports/:m.docx a generated report (Tamil version: translate/report-routes.js)
+//   GET  /runs/:id/reports/:m.docx a generated report (Tamil version: translate/report-routes.js;
+//                                  viewer and PDF: report/routes.js)
 //   GET  /runs/:id/workbench       reviewer workbench (corrections, sign-off) — see review/routes.js
 
 const fs = require('fs');
@@ -16,6 +17,7 @@ const express = require('express');
 const { createTranslationRoutes, publicJobs } = require('../translate/routes');
 const { createReviewRoutes } = require('../review/routes');
 const { createReportTranslationRoutes } = require('../translate/report-routes');
+const { createReportRoutes } = require('../report/routes');
 const { runLimit, translationLimit } = require('../auth/user-limit');
 
 const MATTER_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
@@ -142,6 +144,7 @@ function createRunRoutes({ manager, auth, upload, safeUploadNames, budgetStopFor
   });
 
   router.use(createReviewRoutes({ manager, auth, visibleRun, logger }));
+  router.use(createReportRoutes({ manager, requireUser, visibleRun, logger }));
   router.use(createReportTranslationRoutes({ manager, requireUser, visibleRun, budgetStopFor, glossary, logger, translateReport }));
 
   router.get('/runs/:id/workbench', requireUser, async (req, res, next) => {

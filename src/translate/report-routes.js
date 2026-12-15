@@ -11,12 +11,9 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const { createClient } = require('../gemini/client');
-const { buildReportData } = require('../pipeline/report-data');
 const { generateReportFile } = require('../pipeline/generate-report');
-const { reviewForReport } = require('../review/routes');
-const { tamilReportData, translateTexts, reportHash } = require('./report-translate');
-
-const MATTER_ID_RE = /^[A-Za-z0-9-]{1,64}$/;
+const { tamilReportData, translateTexts } = require('./report-translate');
+const { reportSource, MATTER_ID_RE } = require('../report/source');
 
 /**
  * @param {{ manager: object, requireUser: Function, visibleRun: Function, budgetStopFor: Function,
@@ -28,14 +25,10 @@ function createReportTranslationRoutes({ manager, requireUser, visibleRun, budge
   const busy = new Set();
   const doTranslate = translateReport || ((texts, opts) => translateTexts(createClient(), texts, opts));
 
-  // The matter's current English report data and where its Tamil file lives.
+  // The matter's current English report data and where its Tamil files live.
   function locate(entry, matterId) {
-    const dir = manager.dirOf(entry.id);
-    const matterPath = path.join(dir, `${matterId}.json`);
-    if (!fs.existsSync(matterPath)) return null;
-    const matter = JSON.parse(fs.readFileSync(matterPath, 'utf8'));
-    const english = buildReportData(matter, { review: entry.review ? reviewForReport(entry.review) : null });
-    return { english, file: path.join(dir, 'reports-ta', `${matterId}-${reportHash(english)}.docx`) };
+    const source = reportSource(manager, entry, matterId);
+    return source && { english: source.english, file: `${source.tamilBase}.docx`, json: `${source.tamilBase}.json` };
   }
 
   const urlOf = (entry, matterId) => `/runs/${entry.id}/reports/${encodeURIComponent(matterId)}/tamil.docx`;
@@ -49,7 +42,7 @@ function createReportTranslationRoutes({ manager, requireUser, visibleRun, budge
       if (entry.state.get().status !== 'done') return res.status(409).json({ error: 'The report is ready once processing has finished.' });
       const found = locate(entry, matterId);
       if (!found) return res.status(404).json({ error: 'Report not found.' });
-      if (fs.existsSync(found.file)) return res.json({ ok: true, url: urlOf(entry, matterId), reused: true });
+      if (fs.existsSync(found.file) && fs.existsSync(found.json)) return res.json({ ok: true, url: urlOf(entry, matterId), reused: true });
       if (busy.has(entry.id)) return res.status(409).json({ error: 'A Tamil report for this run is already being prepared — try again in a minute.' });
       const overBudget = budgetStopFor(entry)?.();
       if (overBudget) return res.status(409).json({ error: `Not translated: ${overBudget}.` });
@@ -62,6 +55,8 @@ function createReportTranslationRoutes({ manager, requireUser, visibleRun, budge
         }));
         fs.mkdirSync(path.dirname(found.file), { recursive: true });
         await generateReportFile(tamil, found.file);
+        // The viewer and the PDF read the Tamil text from here.
+        fs.writeFileSync(found.json, JSON.stringify(tamil));
       } finally {
         busy.delete(entry.id);
         await manager.persist(entry);

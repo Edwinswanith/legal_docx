@@ -189,6 +189,28 @@ test('Tamil report: made once per report version, with bilingual headings, cache
     const { id } = await (await fetch(`${base}/api/runs`, { method: 'POST', headers: { cookie, 'X-Requested-With': 'fetch' }, body: form })).json();
     for (let i = 0; i < 200 && (await call('GET', `/api/runs/${id}`)).body.status !== 'done'; i += 1) await new Promise((r) => setTimeout(r, 10));
 
+    // The report on screen, before any Tamil exists.
+    const viewApi = `/api/runs/${id}/reports/MATTER-1`;
+    const en = await call('GET', viewApi);
+    assert.strictEqual(en.status, 200);
+    assert.strictEqual(en.body.lang, 'en');
+    assert.strictEqual(en.body.report.labels.title, 'LEGAL SCRUTINY REPORT');
+    assert.ok(Array.isArray(en.body.flags) && en.body.flags.length > 0, 'red flags listed beside the report');
+    assert.deepStrictEqual(en.body.allowedMoves, ['in_review']);
+    assert.strictEqual(en.body.tamilReady, false);
+    assert.ok(!JSON.stringify(en.body).includes('2341 2341 2346'), 'Aadhaar masked on screen');
+    assert.strictEqual((await call('GET', `${viewApi}?lang=ta`)).status, 404);
+    assert.strictEqual((await call('GET', viewApi, null, await login('ravi', 'ravi-password'))).status, 404, 'not ravi\'s run');
+    const page = await fetch(`${base}/runs/${id}/reports/MATTER-1/view`, { headers: { cookie } });
+    assert.strictEqual(page.status, 200);
+    assert.match(await page.text(), /report-view\.js/);
+    assert.strictEqual((await fetch(`${base}/runs/${id}/reports/MATTER-9/view`, { headers: { cookie } })).status, 404);
+    const pdf = await fetch(`${base}/runs/${id}/reports/MATTER-1.pdf`, { headers: { cookie } });
+    assert.strictEqual(pdf.status, 200);
+    assert.strictEqual(pdf.headers.get('content-type'), 'application/pdf');
+    assert.strictEqual(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+    assert.strictEqual((await fetch(`${base}/runs/${id}/reports/MATTER-1/tamil.pdf`, { headers: { cookie } })).status, 404);
+
     const make = `/api/runs/${id}/reports/MATTER-1/tamil`;
     assert.strictEqual((await call('POST', `/api/runs/${id}/reports/../tamil`)).status, 404);
     assert.strictEqual((await call('POST', `/api/runs/${id}/reports/MATTER-9/tamil`)).status, 404);
@@ -197,6 +219,13 @@ test('Tamil report: made once per report version, with bilingual headings, cache
     assert.strictEqual(first.status, 200);
     assert.strictEqual(calls, 1);
     assert.strictEqual((await call('POST', make)).body.reused, true); // cached
+    const ta = await call('GET', `${viewApi}?lang=ta`);
+    assert.strictEqual(ta.status, 200);
+    assert.match(ta.body.report.labels.title, /சட்ட ஆய்வு அறிக்கை/);
+    assert.match(ta.body.report.sections.section1, /^தமிழ்: /);
+    const taPdf = await fetch(`${base}/runs/${id}/reports/MATTER-1/tamil.pdf`, { headers: { cookie } });
+    assert.strictEqual(taPdf.status, 200);
+    assert.match(taPdf.headers.get('content-disposition'), /MATTER-1-Tamil\.pdf/);
     assert.strictEqual(calls, 1);
 
     const dl = await fetch(`${base}${first.body.url}`, { headers: { cookie } });

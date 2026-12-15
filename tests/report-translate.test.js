@@ -53,3 +53,21 @@ test('a block whose numbers change is retried, and kept in English if still wron
   assert.strictEqual(out.sections.section2, 'Two', 'still wrong: English kept');
   assert.deepStrictEqual(out.keptEnglish, ['sections.section2']);
 });
+
+test('PDF text runs pick a font per script and never draw an empty box', () => {
+  const { fontRuns } = require('../src/pipeline/generate-pdf');
+  const runs = fontRuns('₹2,520 (Tmt. S) காந்திமதி ≈ 1 → 2 ☃');
+  assert.deepStrictEqual(runs.map((r) => r.family), ['latinext', 'latin', 'tamil', 'latin']);
+  assert.strictEqual(runs[2].text, 'காந்திமதி ', 'the space stays with the Tamil word');
+  assert.strictEqual(runs[3].text, '~ 1 -> 2 ?', 'substitutes, and ? for anything no font has');
+});
+
+test('the PDF is built from the same report data, in English and Tamil', async () => {
+  const { generateReportPdf } = require('../src/pipeline/generate-pdf');
+  const { TAMIL_LABELS } = require('../src/pipeline/report-labels');
+  const base = { ...data(), sections: { section1: 'One', section2: 'Two', section3: 'Three', section4: 'Four', section5: 'Five' } };
+  const en = await generateReportPdf(base);
+  const ta = await generateReportPdf({ ...base, labels: TAMIL_LABELS, redFlags: '1. [சரிபார்க்க] வில்லங்கச் சான்றிதழ் இல்லை. ₹2,520' });
+  [en, ta].forEach((pdf) => assert.strictEqual(pdf.subarray(0, 5).toString(), '%PDF-'));
+  assert.ok(ta.length > en.length, 'Tamil font embedded');
+});
