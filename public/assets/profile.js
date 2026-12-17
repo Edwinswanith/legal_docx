@@ -14,6 +14,13 @@
     $('notice').classList.toggle('hidden', !text);
   }
 
+  const TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', webp: 'image/webp' };
+  // The browser's type, or else the file extension (some systems give SVG and WebP no type).
+  function logoType(file) {
+    if (Object.values(TYPES).includes(file.type)) return file.type;
+    return file.type ? null : TYPES[(file.name.split('.').pop() || '').toLowerCase()] || null;
+  }
+
   const choice = () => form.querySelector('input[name="logo"]:checked').value;
 
   // What the header would look like with the form as it stands.
@@ -46,9 +53,10 @@
     pickedLogo = null;
     notice('');
     if (!file) return preview();
-    if (!['image/png', 'image/jpeg'].includes(file.type)) {
+    const type = logoType(file);
+    if (!type) {
       $('logoFile').value = '';
-      notice('Choose a PNG or JPEG image.', 'error');
+      notice('Choose a PNG, JPEG, SVG or WebP image.', 'error');
       return preview();
     }
     if (file.size > MAX_BYTES) {
@@ -57,7 +65,7 @@
       return preview();
     }
     const reader = new FileReader();
-    reader.onload = () => { pickedLogo = String(reader.result); preview(); };
+    reader.onload = () => { pickedLogo = String(reader.result).replace(/^data:[^;]*;/, `data:${type};`); preview(); };
     reader.readAsDataURL(file);
     return undefined;
   });
@@ -74,7 +82,9 @@
       if (res.status === 413) throw new Error('That image is too large — please use one under 1 MB.');
       if (!res.ok) throw new Error(out.error || 'The profile could not be saved.');
       show(out);
-      notice('Saved. Every report downloaded from now on carries this header.', 'ok');
+      notice(/^data:image\/(svg\+xml|webp);/.test(body.logo || '')
+        ? 'Saved. Your logo was converted to PNG for Word and PDF — the preview shows exactly what reports will carry.'
+        : 'Saved. Every report downloaded from now on carries this header.', 'ok');
     } catch (err) {
       notice(err.message, 'error');
     } finally {

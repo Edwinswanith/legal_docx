@@ -289,6 +289,13 @@ test('the firm profile is admin-only and becomes the letterhead of every downloa
     assert.strictEqual(img.headers.get('content-type'), 'image/png');
     assert.strictEqual(img.headers.get('x-content-type-options'), 'nosniff');
 
+    // An SVG logo is stored and served as a PNG.
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><rect width="40" height="40" fill="#123"/></svg>');
+    const asSvg = await call('PUT', '/api/admin/branding', { companyName: 'Lex Partners LLP', logo: `data:image/svg+xml;base64,${svg.toString('base64')}` });
+    assert.deepStrictEqual([asSvg.status, asSvg.body.logoSize], [200, { width: 1200, height: 400 }]);
+    assert.strictEqual((await fetch(`${base}${asSvg.body.logoUrl}`, { headers: { cookie: user } })).headers.get('content-type'), 'image/png');
+    assert.strictEqual((await call('PUT', '/api/admin/branding', { companyName: 'Lex Partners LLP', logo: `data:image/png;base64,${logo.toString('base64')}` })).status, 200, 'back to the PNG for the checks below');
+
     // The viewer, the Word file and the PDF all carry it — also for this earlier run.
     assert.strictEqual((await call('GET', `/api/runs/${id}/reports/MATTER-1`)).body.branding.companyName, 'Lex Partners LLP');
     const docx = await fetch(`${base}/runs/${id}/reports/MATTER-1.docx`, { headers: { cookie: admin } });

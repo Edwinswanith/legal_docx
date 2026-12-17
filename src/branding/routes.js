@@ -4,7 +4,8 @@
 //   GET  /api/branding          the current profile (any signed-in user)
 //   GET  /branding/logo         the current logo image (any signed-in user)
 //   PUT  /api/admin/branding    { companyName, logo }  admin only
-//        logo: "keep" | "default" (the Bizzzup logo) | "none" | a PNG/JPEG data URL (≤ 1 MB)
+//        logo: "keep" | "default" (the Bizzzup logo) | "none" | a PNG/JPEG/SVG/WebP data URL (≤ 1 MB;
+//              SVG and WebP are stored as PNG)
 
 const path = require('path');
 const express = require('express');
@@ -52,7 +53,7 @@ function createBrandingRoutes({ branding, auth, logger = console }) {
       const { companyName, logo = 'keep' } = req.body || {};
       let logoChange = logo;
       if (!LOGO_CHOICES.has(logo)) {
-        const parsed = parseLogoDataUrl(logo);
+        const parsed = await parseLogoDataUrl(logo);
         if (!parsed.ok) return res.status(400).json({ error: parsed.error });
         logoChange = parsed.image;
       }
