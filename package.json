@@ -21,7 +21,7 @@
     "@fontsource/noto-sans": "^5.3.1",
     "@fontsource/noto-sans-tamil": "^5.3.1",
     "@google/genai": "^2.21.0",
-    "docx": "^9.7.1",
+    "docx": "^9.18.0",
     "express": "^5.2.1",
     "fontkit": "^3.1.1",
     "multer": "^2.3.0",
