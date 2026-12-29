@@ -18,7 +18,7 @@
     "benchmark": "node --env-file=.env scripts/benchmark.js --models pro --runs 1"
   },
   "dependencies": {
-    "@fontsource/noto-sans": "^5.3.1",
+    "@fontsource/noto-sans": "^6.0.0",
     "@fontsource/noto-sans-tamil": "^5.3.1",
     "@google/genai": "^2.21.0",
     "docx": "^9.7.1",
